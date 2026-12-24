@@ -138,7 +138,8 @@ def e2e(rows, include_images):
 
 def verify_image_manifest(rows, manifest):
     from .imagery import ASSETS, COLLECTION, MIN_CLEAR, MIN_VALID, key_for
-    if manifest["collection"]!=COLLECTION or manifest["scl_rule"]!={"min_valid":MIN_VALID,"min_clear":MIN_CLEAR}:
+    if (manifest["collection"]!=COLLECTION or manifest.get("footprint_policy")!="catalog_native_red_scl_v1"
+        or manifest["scl_rule"]!={"min_valid":MIN_VALID,"min_clear":MIN_CLEAR}):
         raise ValueError("unexpected image manifest contract")
     for r in rows:
         if r.get("image_features") is None:

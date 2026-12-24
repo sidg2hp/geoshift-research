@@ -173,6 +173,25 @@ def get_month(market,month,city,cache):
     return cache[key]
 
 
+def supports_native_chip(row,item,k):
+    """Check full asset metadata footprints before selecting a scene."""
+    from affine import Affine
+    from rasterio.warp import transform
+    a=item["assets"].get(k,{})
+    epsg=a.get("proj:epsg",item["properties"].get("proj:epsg"))
+    affine=a.get("proj:transform")
+    shape=a.get("proj:shape")
+    if not isinstance(epsg,int) or not affine or len(affine)<6 or not shape or len(shape)!=2:
+        return False
+    x,y=transform("EPSG:4326",f"EPSG:{epsg}",[row["longitude"]],[row["latitude"]])
+    gx=Affine(*affine[:6])
+    col,row_f=(~gx)*(x[0],y[0])
+    # Need the 64×64 / 640 m red footprint, and at least an additional
+    # coarse source cell around the corresponding SCL resampling window.
+    pad=32 if k=="red" else 18
+    return pad<=col<shape[1]-pad and pad<=row_f<shape[0]-pad
+
+
 def candidate_items(row,city,cache):
     t0=date.fromisoformat(row["t0"])
     month=(t0-timedelta(days=2)).replace(day=1)
@@ -187,7 +206,8 @@ def candidate_items(row,city,cache):
                 continue
             if item.get("collection")!=COLLECTION or not all(a in item.get("assets",{}) for a in ASSETS):
                 continue
-            if props.get("datetime") and eligible_scene(props["datetime"],row["t0"]):
+            if (props.get("datetime") and eligible_scene(props["datetime"],row["t0"])
+                and all(supports_native_chip(row,item,k) for k in ("red","scl"))):
                 items.append(item)
         if len(items)>=2 or (month-timedelta(days=1)) < t0-timedelta(days=180):
             break
@@ -270,12 +290,12 @@ def run(per_market):
     folder=PRIVATE/"chips"
     folder.mkdir(parents=True,exist_ok=True)
     manifest={"collection":COLLECTION,"date_semantics":"retrospective acquisition only",
-              "scl_rule":{"min_valid":MIN_VALID,"min_clear":MIN_CLEAR},
+              "scl_rule":{"min_valid":MIN_VALID,"min_clear":MIN_CLEAR},"footprint_policy":"catalog_native_red_scl_v1",
               "attempts":{}}
     checkpoint=PRIVATE/"chip-manifest.json"
     if checkpoint.exists():
         prior=read_private_json("chip-manifest.json")
-        if any(prior[k]!=manifest[k] for k in ("collection","date_semantics","scl_rule")):
+        if any(prior[k]!=manifest[k] for k in ("collection","date_semantics","scl_rule","footprint_policy")):
             raise ValueError("existing chip manifest has incompatible collection or QA")
         manifest=prior
     cache={}
