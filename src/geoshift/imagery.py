@@ -185,7 +185,7 @@ def supports_native_chip(row,item,k):
         return False
     x,y=transform("EPSG:4326",f"EPSG:{epsg}",[row["longitude"]],[row["latitude"]])
     gx=Affine(*affine[:6])
-    col,row_f=(~gx)*(x[0],y[0])
+    col,row_f=(~gx) @ (x[0],y[0])
     # Need the 64×64 / 640 m red footprint, and at least an additional
     # coarse source cell around the corresponding SCL resampling window.
     pad=32 if k=="red" else 18
