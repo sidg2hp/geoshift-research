@@ -84,3 +84,15 @@ The private manifest is `private/dev-pilot/chip-manifest.json`; no sale coordina
 The original 6×2 batch fully completed: Nantes 0 accepted and 6 fixed-QA rejects; Toulouse 3 accepted and 3 fixed-QA rejects. It reserved 29,736,960 upstream range bytes in the completed invocation. There were no unresolved transport errors in the 12 decisions. The real-image CUDA smoke correctly stopped before fitting (fewer than four accepted real chips and only one represented commune). These are selected-sale sample counts, not citywide availability estimates.
 
 A single extension on the same 48 previously audited rows is running with `timeout --signal=TERM --kill-after=15s 3000 .venv/bin/python -m geoshift.imagery --per-market 24`. It reuses the first 12 terminal outcomes (confirmed no new range bytes for those 12), keeps the original QA and scene rules, and retains separate caps of 384 MiB for assets and 64 MiB for catalog responses. The first run's conservative planning envelope was 120 seconds per newly attempted row; 36 new rows at that rate would exceed the runtime cap, so reaching the cap is a possible and acceptable stop. No second writer should be launched. On clean stage completion, EDA, real-image CUDA smoke, and matched scoring are attempted; the latter two still fail closed on insufficient support. If the runtime cap ends the stage, the atomic manifest survives; report its aggregate snapshot before considering further work. Do not change thresholds or open other geographies to salvage coverage.
+
+### Completed 48-sale bounded development pass (25 December, 00:52 IST)
+
+| Commune | Attempted | Accepted | Rejected by fixed chip QA | Pending |
+|---|---:|---:|---:|---:|
+| Nantes | 24 | 3 | 21 | 0 |
+| Toulouse | 24 | 11 | 13 | 0 |
+| Total | 48 | 14 | 34 | 0 |
+
+The 48 original development sale records were unchanged in the export, with complete key/status agreement against the final manifest and provenance agreement on accepted images. EDA and comparative scoring completed, but the paired image estimate was **not reported**: accepted rows or spatial cells fell below the preregistered support gate. Do not interpret coverage as representative of either commune. The separate two-commune tabular comparison, on all 48 development sales, had macro log MAE of 0.29250 (structure + coordinates + date), 0.32893 (coordinates + date), and 0.34904 (source median).
+
+The RTX 3050 real-image CUDA smoke test ran 3 iterations on 14 accepted development samples in 1.36 seconds and returned finite predictions. This verifies execution only, not held-out efficacy. No final data or learned selector was used.
