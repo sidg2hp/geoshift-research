@@ -43,3 +43,29 @@ training, score, or acceptance improvement was measured.
   clustering as diagnostics. This comparison isolates compositing within a
   common 90-day pool; do not equate the single-scene arm to results of prior
   v1 180-day retrieval. Do not fit a model or claim market or efficacy gains.
+
+## What can establish historical availability
+
+Treat sensing eligibility and operational availability as separate claims.
+The full-day embargo limits sensing time. For availability at the decision
+instant, require independently authenticated archival evidence that each
+required **exact asset version** was publicly retrievable strictly before
+00:00 UTC on t0. Bind provider asset identity (not just the product or item)
+to a cryptographic content digest and a timestamped public-access observation.
+An authenticated public archival observation can bound first access from above;
+it need not certify the actual first publication time. Unknown, undated,
+unverified, replaced, or version-mismatched assets cannot support a historical
+availability claim. The synthetic predicate checks fields only; a caller
+cannot make arbitrary evidence truthful by giving it the expected type.
+
+[OGC STAC](https://docs.ogc.org/cs/25-004/25-004.html) distinguishes sensing
+timestamps and metadata/data creation or update. The
+[STAC timestamps extension](https://github.com/stac-extensions/timestamps)
+defines publication fields, but item-metadata publication is not proof that
+every linked asset was accessible. [Copernicus processing documentation](https://sentiwiki.copernicus.eu/web/s2-processing)
+describes retrospective Collection 1 reprocessing; the [CDSE announcement](https://dataspace.copernicus.eu/news/2024-9-2-sentinel-2-collection-1-products-availability)
+is collection-level. Even an official publication date for the exact
+upstream product does not establish availability of the downstream object:
+[Earth Search documents its Sentinel-2 COG collection](https://github.com/Element84/earth-search/blob/main/docs/collections/sentinel-2-l2a.md)
+as a derived representation. No such archival evidence was collected or
+claimed for the completed pilots or this offline protocol.
