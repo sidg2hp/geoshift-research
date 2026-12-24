@@ -326,25 +326,46 @@ def read_chip(row,item,proxy):
     return arr,clear,features,qa,provenance,box,reference[0].to_string()
 
 
-def run(per_market):
+def run(per_market, expanded=False):
     import numpy as np
     import rasterio
-    rows=read_private_json("sales.json")
+    prefix="expanded-v1/" if expanded else ""
+    rows=read_private_json(prefix+"sales.json")
     cfg=read_config()
     validate_rows(rows,cfg)
-    if not 1<=per_market<=24:
+    if (expanded and per_market != 32) or (not expanded and not 1<=per_market<=24):
         raise ValueError("must respect the development chip cap")
-    folder=PRIVATE/"chips"
+    folder=PRIVATE/prefix/"chips"
     folder.mkdir(parents=True,exist_ok=True)
     manifest={"collection":COLLECTION,"date_semantics":"retrospective acquisition only",
               "scl_rule":{"min_valid":MIN_VALID,"min_clear":MIN_CLEAR},"footprint_policy":"catalog_native_red_scl_v1",
               "attempts":{}}
-    checkpoint=PRIVATE/"chip-manifest.json"
+    checkpoint=PRIVATE/prefix/"chip-manifest.json"
     if checkpoint.exists():
-        prior=read_private_json("chip-manifest.json")
+        prior=read_private_json(prefix+"chip-manifest.json")
         if any(prior[k]!=manifest[k] for k in ("collection","date_semantics","scl_rule","footprint_policy")):
             raise ValueError("existing chip manifest has incompatible collection or QA")
         manifest=prior
+    elif expanded:
+        from shutil import copyfile
+        from .benchmark import verify_image_export
+        old_rows=read_private_json("sales.json")
+        old_export=read_private_json("sales-with-images.json")
+        old_manifest=read_private_json("chip-manifest.json")
+        verify_image_export(old_export,old_rows,old_manifest)
+        old={key_for(r):r for r in old_rows}
+        new={key_for(r):r for r in rows}
+        audit=read_private_json("expanded-v1/audit-progress.json")
+        if (audit["status"]!="audit_complete_not_scored"
+            or Counter(r["market"] for r in rows)!={"Bordeaux":32,"Nantes":32,"Toulouse":32}
+            or len(old)!=48 or old.keys()!=old_manifest["attempts"].keys()
+            or any(new.get(k)!=r for k,r in old.items())):
+            raise ValueError("expanded development cohort failed reuse contract")
+        manifest["attempts"]=old_manifest["attempts"].copy()
+        for k, attempt in manifest["attempts"].items():
+            if attempt["status"]=="accepted":
+                copyfile(PRIVATE/"chips"/(k+".npz"),folder/(k+".npz"))
+        write_private_json(checkpoint,manifest)
     cache={}
     picked=Counter()
     status=Counter()
@@ -412,7 +433,7 @@ def run(per_market):
         manifest["catalog_response_bytes_last_run"]=cache.get("_reserved",0)
     validate_rows(rows,cfg)
     write_private_json(checkpoint,manifest)
-    write_private_json(PRIVATE/"sales-with-images.json",rows)
+    write_private_json(PRIVATE/prefix/"sales-with-images.json",rows)
     summary={m:{state:n for (m0,state),n in status.items() if m0==m} for m in picked}
     print("Real Sentinel-2 chips, safe aggregate:",summary,flush=True)
 
@@ -420,4 +441,6 @@ def run(per_market):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--per-market",type=int,default=4)
-    run(p.parse_args().per_market)
+    p.add_argument("--expanded-v1",action="store_true")
+    args=p.parse_args()
+    run(args.per_market,args.expanded_v1)

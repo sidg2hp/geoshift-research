@@ -96,3 +96,21 @@ A single extension on the same 48 previously audited rows is running with `timeo
 The 48 original development sale records were unchanged in the export, with complete key/status agreement against the final manifest and provenance agreement on accepted images. EDA and comparative scoring completed, but the paired image estimate was **not reported**: accepted rows or spatial cells fell below the preregistered support gate. Do not interpret coverage as representative of either commune. The separate two-commune tabular comparison, on all 48 development sales, had macro log MAE of 0.29250 (structure + coordinates + date), 0.32893 (coordinates + date), and 0.34904 (source median).
 
 The RTX 3050 real-image CUDA smoke test ran 3 iterations on 14 accepted development samples in 1.36 seconds and returned finite predictions. This verifies execution only, not held-out efficacy. No final data or learned selector was used.
+
+### Follow-up protocol: expanded-v1 imagery feasibility (before acquisition)
+
+Use the already-audited, frozen 96 development sales (32 per commune), including
+Bordeaux as development only. Reuse all 48 exact-match decisions and accepted
+chips without refetch. Acquire imagery at most once in this invocation for 48
+new rows: Bordeaux 32, Nantes 8, Toulouse 8. Use the same Sentinel-2 collection,
+acquisition cutoff, scene order and fixed QA. Preserve the first batch; put
+expanded decisions, chips, and export under the ignored `private/dev-pilot/expanded-v1/`.
+Cap one invocation at 3,600 seconds, 384 MiB asset range reservations and 64 MiB
+catalog reservations. On timeout or provider access/budget stop, report checkpoint
+counts before considering any further acquisition. No final data or learned selector.
+Do not report a paired image estimate unless every required development commune
+meets the already-fixed row and spatial-cell support gate on the completed export.
+
+```sh
+timeout --signal=TERM --kill-after=15s 3600 .venv/bin/python -m geoshift.imagery --expanded-v1 --per-market 32
+```
