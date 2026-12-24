@@ -65,3 +65,16 @@ Bordeaux filtered archive: 11,680 source rows; 5,461 grouped mutations; 542 acce
 ## Descriptive EDA on the first 48
 
 Rounded price quartiles (nearest €25k): Nantes €325k/€400k/€475k; Toulouse €275k/€325k/€475k. Rounded floor area quartiles (nearest 10 m²): Nantes 80/100/120; Toulouse 80/90/130. These are diagnostics of the retained cohort; aggregation does not solve selection effects from one-row, one-parcel, one-house eligibility and city sampling.
+
+## Real Sentinel-2 engineering checkpoint (development only)
+
+The bounded, resumable 6-per-commune engineering job (Nantes and Toulouse only) verified one real, QA-passing four-band-plus-SCL chip from Earth Search Sentinel-2 Collection 1 L2A. As of the 00:09 IST snapshot on 25 December, 1 accepted and 4 failed the fixed QA rule (7 of 12 pending; preserved terminal decisions included). The accepted case took 117.94 s and reserved 7,487,488 upstream range bytes. Two timed QA rejects took 29.86 s and 20.17 s and reserved approximately 1 MiB each. Timing is per completed attempt, not an end-to-end throughput estimate. This demonstrates the join/QA path, not adequate image coverage or image model benefit. No image score or real-image GPU fitting had occurred at this snapshot.
+
+The initial engineering command is capped at 720 s and checkpoints each outcome. Check the existing job before running anything; do not launch concurrent writers. If stopped and still within the audit/resource budget, resume the same two-commune job from the repo root:
+
+```sh
+timeout --signal=TERM 720 .venv/bin/python -m geoshift.imagery --per-market 6
+.venv/bin/python -m geoshift.eda --images
+```
+
+The private manifest is `private/dev-pilot/chip-manifest.json`; no sale coordinates, scenes or chip files are tracked. The public catalog queries use coarse city boundaries, and acquisition uses bounded range requests rather than downloading whole scenes. Retrospective sensing-time cutoffs do not establish actual historical availability. Real-image CUDA smoke requires at least 4 accepted chips spanning at least 2 development communes; the comparative image benchmark requires at least 12 and 4 coarse cells per required commune. Stop rather than relax cutoffs or QA if support is insufficient. Do not open final labels or fit the learned selector.
