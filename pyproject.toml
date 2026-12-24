@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=69,<81"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geoshift"
+version = "0.2.0"
+description = "Private development-only GeoShift pilot"
+requires-python = ">=3.11,<3.14"
+dependencies = []
+
+[project.optional-dependencies]
+pilot = ["numpy==2.2.6", "rasterio==1.4.3", "scikit-learn==1.6.1"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

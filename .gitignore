@@ -74,3 +74,9 @@ secrets/
 .envrc
 credentials.json
 secrets.json
+
+# Build/test output for the pilot package.
+*.egg-info/
+build/
+dist/
+.coverage

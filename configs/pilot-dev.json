@@ -1,0 +1,11 @@
+{
+  "study": "development_only",
+  "source_year": 2024,
+  "lead_days": 7,
+  "max_rows_per_market": 160,
+  "markets": {
+    "Nantes": {"department": "44", "commune": "44109", "bounds": [-1.75, 47.05, -1.35, 47.4]},
+    "Toulouse": {"department": "31", "commune": "31555", "bounds": [1.25, 43.45, 1.65, 43.8]},
+    "Bordeaux": {"department": "33", "commune": "33063", "bounds": [-0.8, 44.65, -0.4, 45.05]}
+  }
+}
