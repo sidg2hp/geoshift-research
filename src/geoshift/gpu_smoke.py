@@ -36,6 +36,15 @@ def worker(kind):
         images=rng.random((32,4,64,64),dtype=np.float32)
         x=np.concatenate([images.mean((2,3)),images.std((2,3))],axis=1)
         y=np.linspace(11,13,len(x))
+    elif kind=="real-tabular":
+        from .benchmark import tabular
+        rows=read_private_json("sales.json")
+        # First development cohort only; finite in-sample engineering check.
+        rows=[r for r in rows if r["market"]=="Nantes"][:32]
+        if len(rows)<16 or any(r["role"]!="development" for r in rows):
+            raise RuntimeError("need at least 16 verified real development sales")
+        x=np.asarray([tabular(r) for r in rows],dtype=np.float32)
+        y=np.log([r["price_eur"] for r in rows])
     else:
         rows=[r for r in read_private_json("sales-with-images.json") if r.get("image_features") is not None]
         if len(rows)<4 or len({r["market"] for r in rows})<2:
@@ -99,6 +108,6 @@ def run(kind):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--worker",action="store_true")
-    p.add_argument("kind",choices=("synthetic","real"))
+    p.add_argument("kind",choices=("synthetic","real","real-tabular"))
     a=p.parse_args()
     worker(a.kind) if a.worker else run(a.kind)

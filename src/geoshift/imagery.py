@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 import re
 import threading
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from .pilot import PRIVATE, eligible_scene, read_config, read_private_json, utc_datetime, validate_rows, write_private_json
@@ -25,6 +25,7 @@ ASSETS=(*BANDS,"scl")
 SIZE=64
 MAX_ASSET_REQUEST=8*1024*1024
 MAX_TOTAL_ASSET=384*1024*1024
+MAX_CATALOG_BYTES=64*1024*1024
 MIN_VALID=.93
 MIN_CLEAR=.60
 
@@ -129,18 +130,46 @@ def get_month(market,month,city,cache):
         q=urlencode({"collections":COLLECTION,"bbox":",".join(str(x) for x in city["bounds"]),
             "datetime":month.strftime("%Y-%m-01T00:00:00Z")+"/"+month.strftime("%Y-%m-")+f"{stop:02d}T23:59:59Z",
             "limit":100},safe=",:/")
-        req=Request(STAC+"?"+q,headers={"User-Agent":"GeoShift-development-pilot/0.2"})
-        with urlopen(req,timeout=25) as h:
-            if urlsplit(h.geturl()).hostname!="earth-search.aws.element84.com":
-                raise ImageReject("catalog_redirect")
-            data=h.read(4_000_001)
-        if len(data)>4_000_000:
-            raise ImageReject("catalog_response_over_budget")
-        j=json.loads(data)
-        # Avoid silently using a truncated catalog response as a complete month.
-        if any(l.get("rel")=="next" for l in j.get("links",[])):
-            raise ImageReject("catalog_page_not_complete")
-        cache[key]=j["features"]
+        url=STAC+"?"+q
+        original=parse_qs(q)
+        values=[]
+        for _ in range(4):
+            req=Request(url,headers={"User-Agent":"GeoShift-development-pilot/0.2"})
+            with urlopen(req,timeout=25) as h:
+                u=urlsplit(h.geturl())
+                if u.scheme!="https" or u.hostname!="earth-search.aws.element84.com" or u.path!="/v1/search":
+                    raise ImageReject("catalog_redirect")
+                remaining=MAX_CATALOG_BYTES-cache.get("_reserved",0)
+                if remaining<=0:
+                    raise ImageReject("catalog_overall_byte_budget")
+                page_limit=min(4_000_000,remaining)
+                data=h.read(page_limit+1)
+            cache["_reserved"]=cache.get("_reserved",0)+len(data)
+            if len(data)>page_limit:
+                raise ImageReject("catalog_response_over_budget")
+            j=json.loads(data)
+            values.extend(j["features"])
+            matched=j.get("context",{}).get("matched")
+            if isinstance(matched,int) and len(values)==matched:
+                break
+            nxt=next((l for l in j.get("links",[]) if l.get("rel")=="next"),None)
+            if nxt is None:
+                if isinstance(matched,int) and len(values)!=matched:
+                    raise ImageReject("catalog_inconsistent_match_count")
+                break
+            url=nxt["href"]
+            u=urlsplit(url)
+            params=parse_qs(u.query)
+            if (nxt.get("method","GET")!="GET" or u.scheme!="https" or u.hostname!="earth-search.aws.element84.com"
+                or u.path!="/v1/search" or any(params.get(x)!=v for x,v in original.items())
+                or set(params)-set(original)-{"next"}):
+                raise ImageReject("catalog_next_out_of_cohort")
+        else:
+            raise ImageReject("catalog_page_budget")
+        ids=[v["id"] for v in values]
+        if len(ids)!=len(set(ids)):
+            raise ImageReject("catalog_duplicate_item")
+        cache[key]=values
     return cache[key]
 
 
@@ -298,6 +327,7 @@ def run(per_market):
                 print("Processed",sum(picked.values()),"bounded queries/chips; reserved asset bytes",proxy.bytes,flush=True)
         manifest["bounded_reserved_asset_bytes_last_run"]=proxy.bytes
         manifest["asset_byte_budget"]=MAX_TOTAL_ASSET
+        manifest["catalog_response_bytes_last_run"]=cache.get("_reserved",0)
     validate_rows(rows,cfg)
     write_private_json(checkpoint,manifest)
     write_private_json(PRIVATE/"sales-with-images.json",rows)
