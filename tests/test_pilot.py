@@ -71,6 +71,13 @@ class PilotContract(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"pinned development"):
                 read_config(path)
 
+    def test_rejects_visual_data_without_provenance_and_nonfinite_data(self):
+        _,row=derive_sale([SALE],MARKET,CITY,2024,7)
+        with self.assertRaisesRegex(ValueError,"provenance"):
+            validate_rows([dict(row,image_features=[0.0]*16)],CFG)
+        with self.assertRaisesRegex(ValueError,"invalid pilot fields"):
+            validate_rows([dict(row,latitude=float("nan"))],CFG)
+
     def test_real_output_path_guard(self):
         with self.assertRaises(ValueError):
             write_private_json("/tmp/disallowed-geoshift.json",{})

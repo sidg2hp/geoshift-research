@@ -163,7 +163,12 @@ def validate_rows(rows, cfg):
         parcels.add(r["parcel_id"])
         if r.get("scene_acquired") and not eligible_scene(r["scene_acquired"], r["t0"]):
             raise ValueError("scene availability violates conservative cutoff")
-        if not set(PREDICTORS) <= r.keys() or r["price_eur"] <= 0:
+        if r.get("image_features") is not None:
+            if (not r.get("scene_id") or not r.get("scene_acquired") or not r.get("chip_key")
+                or not r.get("chip_sha256") or r.get("image_qa_accepted") is not True
+                or len(r["image_features"]) != 16 or not all(math.isfinite(v) for v in r["image_features"])):
+                raise ValueError("image features lack validated dated chip provenance or are nonfinite")
+        if not set(PREDICTORS) <= r.keys() or not all(math.isfinite(r[k]) for k in (*PREDICTORS,"price_eur")) or r["price_eur"] <= 0:
             raise ValueError("invalid pilot fields")
 
 

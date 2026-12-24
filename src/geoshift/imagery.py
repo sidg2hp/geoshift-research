@@ -1,0 +1,311 @@
+"""Bounded public Sentinel-2 C1 COG ingest for the private development pilot."""
+from __future__ import annotations
+
+import argparse
+import calendar
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+from pathlib import Path
+import re
+import threading
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+from .pilot import PRIVATE, eligible_scene, read_config, read_private_json, utc_datetime, validate_rows, write_private_json
+
+STAC = "https://earth-search.aws.element84.com/v1/search"
+COLLECTION = "sentinel-2-c1-l2a"
+COG_HOST = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com"
+BANDS=("red","green","blue","nir")
+ASSETS=(*BANDS,"scl")
+SIZE=64
+MAX_ASSET_REQUEST=8*1024*1024
+MAX_TOTAL_ASSET=384*1024*1024
+MIN_VALID=.93
+MIN_CLEAR=.60
+
+class ImageReject(Exception):
+    """A known engineering/QC rejection; do not log coordinates or provider URLs."""
+
+
+def band_metadata(item,k):
+    a=item["assets"][k]
+    url=urlsplit(a["href"])
+    if url.scheme!="https" or url.hostname!=COG_HOST or url.username or url.password or url.query or url.fragment:
+        raise ImageReject("asset_origin_not_allowlisted")
+    bands=a.get("raster:bands",[])
+    if len(bands)!=1 or bands[0].get("nodata")!=0 or bands[0].get("spatial_resolution")!=(20 if k=="scl" else 10):
+        raise ImageReject("invalid_asset_metadata")
+    b=bands[0]
+    if k!="scl" and ("scale" not in b or "offset" not in b
+        or not math.isfinite(b["offset"]) or not math.isfinite(b["scale"]) or b["scale"]<=0):
+        raise ImageReject("missing_scale_or_offset")
+    return a["href"],b
+
+
+def key_for(row):
+    return hashlib.sha256(("geoshift-local-chip-v1:"+row["sale_id"]).encode()).hexdigest()
+
+
+class ScanProxy:
+    """Hard byte-budget and allowlisted range-only transport for GDAL.
+
+    Only local requests for registered, public asset objects are allowed. HEAD
+    has no body; unauthorized redirects and whole-object GETs fail closed.
+    """
+
+    def __init__(self,budget):
+        self.budget,self.bytes,self.lock=budget,0,threading.Lock()
+        self.assets={}
+        parent=self
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):
+                pass
+            def do_HEAD(self):
+                self.proxy(head=True)
+            def do_GET(self):
+                self.proxy(head=False)
+            def proxy(self,head):
+                url=parent.assets.get(self.path)
+                rg=self.headers.get("Range")
+                if url is None or (not head and not re.fullmatch(r"bytes=\d+-\d+",rg or "")):
+                    return self.send_error(416,"range required")
+                if not head:
+                    a,b=map(int,rg[6:].split("-"))
+                    want=b-a+1
+                    with parent.lock:
+                        if not 0<want<=MAX_ASSET_REQUEST or parent.bytes+want>parent.budget:
+                            return self.send_error(416,"remote byte budget")
+                        # Reserve the maximum requested bytes even on downstream failure.
+                        parent.bytes+=want
+                try:
+                    req=Request(url,method=("HEAD" if head else "GET"),
+                                headers=({} if head else {"Range":rg}))
+                    with urlopen(req,timeout=22) as response:
+                        if response.geturl()!=url or response.status!=(200 if head else 206):
+                            return self.send_error(502,"invalid range source")
+                        length=int(response.headers["Content-Length"])
+                        if not head and (length>want or length<=0 or response.headers.get("Content-Range") is None):
+                            return self.send_error(502,"invalid range length")
+                        buf=b"" if head else response.read(length)
+                        if not head and len(buf)!=length:
+                            return self.send_error(502,"short range body")
+                        self.send_response(response.status)
+                        for f in ("Content-Length","Content-Range","Accept-Ranges","Content-Type"):
+                            if response.headers.get(f):
+                                self.send_header(f,response.headers[f])
+                        self.end_headers()
+                        if not head:
+                            self.wfile.write(buf)
+                except (OSError,ValueError,KeyError):
+                    return self.send_error(502,"public COG read failed")
+        self.server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+    def __exit__(self,*_):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def register(self,url):
+        if urlsplit(url).hostname != COG_HOST:
+            raise ImageReject("asset_origin_not_allowlisted")
+        key="/"+hashlib.sha256(url.encode()).hexdigest()+".tif"
+        self.assets[key]=url
+        return "http://127.0.0.1:"+str(self.server.server_port)+key
+
+
+def get_month(market,month,city,cache):
+    key=market,month.year,month.month
+    if key not in cache:
+        stop=calendar.monthrange(month.year,month.month)[1]
+        q=urlencode({"collections":COLLECTION,"bbox":",".join(str(x) for x in city["bounds"]),
+            "datetime":month.strftime("%Y-%m-01T00:00:00Z")+"/"+month.strftime("%Y-%m-")+f"{stop:02d}T23:59:59Z",
+            "limit":100},safe=",:/")
+        req=Request(STAC+"?"+q,headers={"User-Agent":"GeoShift-development-pilot/0.2"})
+        with urlopen(req,timeout=25) as h:
+            if urlsplit(h.geturl()).hostname!="earth-search.aws.element84.com":
+                raise ImageReject("catalog_redirect")
+            data=h.read(4_000_001)
+        if len(data)>4_000_000:
+            raise ImageReject("catalog_response_over_budget")
+        j=json.loads(data)
+        # Avoid silently using a truncated catalog response as a complete month.
+        if any(l.get("rel")=="next" for l in j.get("links",[])):
+            raise ImageReject("catalog_page_not_complete")
+        cache[key]=j["features"]
+    return cache[key]
+
+
+def candidate_items(row,city,cache):
+    t0=date.fromisoformat(row["t0"])
+    month=(t0-timedelta(days=2)).replace(day=1)
+    items=[]
+    # Municipality (public coarse box) and whole calendar month only leave host.
+    # Per-property footprint and exact pre-date filtering happen on the laptop.
+    for _ in range(7):
+        for item in get_month(row["market"],month,city,cache):
+            props=item["properties"]
+            b=item.get("bbox",[])
+            if len(b)!=4 or not (b[0]<=row["longitude"]<=b[2] and b[1]<=row["latitude"]<=b[3]):
+                continue
+            if item.get("collection")!=COLLECTION or not all(a in item.get("assets",{}) for a in ASSETS):
+                continue
+            if props.get("datetime") and eligible_scene(props["datetime"],row["t0"]):
+                items.append(item)
+        if len(items)>=2 or (month-timedelta(days=1)) < t0-timedelta(days=180):
+            break
+        month=(month-timedelta(days=1)).replace(day=1)
+    return sorted(items,key=lambda i:(-utc_datetime(i["properties"]["datetime"]).timestamp(),i["id"]))
+
+
+def read_chip(row,item,proxy):
+    import numpy as np
+    import rasterio as rio
+    from rasterio.warp import transform, reproject, Resampling
+    from rasterio.windows import Window, bounds, from_bounds
+
+    values,valid,provenance=[],[],{}
+    env={"GDAL_DISABLE_READDIR_ON_OPEN":"EMPTY_DIR","CPL_VSIL_CURL_ALLOWED_EXTENSIONS":".tif",
+         "GDAL_HTTP_MAX_RETRY":"0","GDAL_HTTP_TIMEOUT":"25","VSI_CACHE":"FALSE",
+         "GDAL_HTTP_MULTIRANGE":"NO","CPL_CURL_VERBOSE":"NO"}
+    with rio.Env(**env):
+        for k in BANDS:
+            url,spec=band_metadata(item,k)
+            provenance[k]={"href":url,**spec}
+            with rio.open(proxy.register(url)) as d:
+                if (abs(d.res[0]-10)>.001 or abs(d.res[1]-10)>.001 or not d.crs
+                    or d.crs.is_geographic or str(d.crs.linear_units).lower() not in {"metre","meter"}):
+                    raise ImageReject("non_metric_or_unexpected_band_grid")
+                if k=="red":
+                    px,py=transform("EPSG:4326",d.crs,[row["longitude"]],[row["latitude"]])
+                    rr,cc=d.index(px[0],py[0])
+                    window=Window(cc-SIZE//2,rr-SIZE//2,SIZE,SIZE)
+                    if cc-SIZE//2<0 or rr-SIZE//2<0 or cc+SIZE//2>d.width or rr+SIZE//2>d.height:
+                        raise ImageReject("outside_native_full_footprint")
+                    reference=d.crs,d.transform
+                    chip_transform=d.window_transform(window)
+                    box=bounds(window,d.transform)
+                elif (d.crs,d.transform)!=reference:
+                    raise ImageReject("reflectance_bands_off_grid")
+                raw=d.read(1,window=window,masked=True)
+                if raw.shape!=(SIZE,SIZE):
+                    raise ImageReject("unexpected_chip_dimensions")
+                valid.append((~np.ma.getmaskarray(raw)) & (raw.data!=spec["nodata"]))
+                values.append(raw.data.astype("float32")*spec["scale"]+spec["offset"])
+        url,spec=band_metadata(item,"scl")
+        provenance["scl"]={"href":url,**spec}
+        with rio.open(proxy.register(url)) as d:
+            if d.crs!=reference[0] or any(abs(v-20)>.001 for v in d.res):
+                raise ImageReject("scl_unexpected_grid")
+            ww=from_bounds(*box,d.transform)
+            x,y=math.floor(ww.col_off),math.floor(ww.row_off)
+            sw=Window(x,y,math.ceil(ww.col_off+ww.width)-x,math.ceil(ww.row_off+ww.height)-y)
+            if x<0 or y<0 or x+sw.width>d.width or y+sw.height>d.height:
+                raise ImageReject("scl_off_native_footprint")
+            a=d.read(1,window=sw,masked=True).filled(0)
+            scl=np.zeros((SIZE,SIZE),dtype=np.uint8)
+            reproject(a,scl,src_transform=d.window_transform(sw),src_crs=d.crs,src_nodata=0,
+                dst_transform=chip_transform,dst_crs=reference[0],dst_nodata=0,resampling=Resampling.nearest)
+
+    spatial=np.logical_and.reduce(valid) & (scl!=0)
+    cloud=np.isin(scl,[8,9,10]); shadow=scl==3
+    clear=spatial & ~np.isin(scl,[1,3,8,9,10,11])
+    qa={"spatial_valid":float(spatial.mean()),"clear":float(clear.mean()),
+        "cloud":float(cloud.mean()),"shadow":float(shadow.mean()),
+        "cloud_denominator":"all 4096 chip pixels"}
+    if qa["spatial_valid"]<MIN_VALID or qa["clear"]<MIN_CLEAR:
+        raise ImageReject("chip_fails_preregistered_qa")
+    arr=np.stack(values)
+    features=[float(v) for b in arr for v in (b[clear].mean(),b[clear].std(),*np.quantile(b[clear],[.25,.75]))]
+    if not np.isfinite(features).all():
+        raise ImageReject("nonfinite_spectral_features")
+    return arr,clear,features,qa,provenance,box,reference[0].to_string()
+
+
+def run(per_market):
+    import numpy as np
+    import rasterio
+    rows=read_private_json("sales.json")
+    cfg=read_config()
+    validate_rows(rows,cfg)
+    if not 1<=per_market<=24:
+        raise ValueError("must respect the development chip cap")
+    folder=PRIVATE/"chips"
+    folder.mkdir(parents=True,exist_ok=True)
+    manifest={"collection":COLLECTION,"date_semantics":"retrospective acquisition only",
+              "scl_rule":{"min_valid":MIN_VALID,"min_clear":MIN_CLEAR},
+              "attempts":{}}
+    checkpoint=PRIVATE/"chip-manifest.json"
+    if checkpoint.exists():
+        prior=read_private_json("chip-manifest.json")
+        if any(prior[k]!=manifest[k] for k in ("collection","date_semantics","scl_rule")):
+            raise ValueError("existing chip manifest has incompatible collection or QA")
+        manifest=prior
+    cache={}
+    picked=Counter()
+    status=Counter()
+    with ScanProxy(MAX_TOTAL_ASSET) as proxy:
+        for row in rows:
+            m=row["market"]
+            k=key_for(row)
+            if picked[m]>=per_market:
+                row["image_status"]="not_in_bounded_image_sample"
+                continue
+            picked[m]+=1
+            record=manifest["attempts"].get(k)
+            if record and record["status"]=="accepted":
+                chip=folder/(k+".npz")
+                if not chip.is_file() or hashlib.sha256(chip.read_bytes()).hexdigest()!=record["chip_sha256"]:
+                    raise ValueError("existing chip data changed")
+                outcome=record
+            else:
+                outcome={"status":"no_eligible_scene"}
+                try:
+                    items=candidate_items(row,cfg["markets"][m],cache)
+                    if items:
+                        # The first geometry/metadata eligible item is frozen;
+                        # no searching for a better image after failed quality.
+                        item=items[0]
+                        arr,mask,feat,qa,prov,box,crs=read_chip(row,item,proxy)
+                        chip=folder/(k+".npz")
+                        np.savez_compressed(chip,reflectance=arr,clear=mask)
+                        outcome={"status":"accepted","scene_id":item["id"],
+                            "scene_acquired":item["properties"]["datetime"],
+                            "catalog_created":item["properties"].get("created"),
+                            "effective_t0":row["t0"],"assets":prov,"qa":qa,"box":box,"crs":crs,
+                            "features":feat,"chip_sha256":hashlib.sha256(chip.read_bytes()).hexdigest()}
+                except ImageReject as exc:
+                    outcome={"status":str(exc)}
+                except (OSError,rasterio.errors.RasterioError,KeyError,ValueError):
+                    outcome={"status":"catalog_asset_or_schema_failed"}
+                manifest["attempts"][k]=outcome
+                write_private_json(checkpoint,manifest)
+            row["image_status"]=outcome["status"]
+            if outcome["status"]=="accepted":
+                row.update({"chip_key":k,"chip_sha256":outcome["chip_sha256"],"image_features":outcome["features"],
+                    "scene_id":outcome["scene_id"],"scene_acquired":outcome["scene_acquired"],
+                    "image_qa_accepted":True})
+            status[(m,outcome["status"])]+=1
+            if sum(picked.values())%6==0:
+                print("Processed",sum(picked.values()),"bounded queries/chips; reserved asset bytes",proxy.bytes,flush=True)
+        manifest["bounded_reserved_asset_bytes_last_run"]=proxy.bytes
+        manifest["asset_byte_budget"]=MAX_TOTAL_ASSET
+    validate_rows(rows,cfg)
+    write_private_json(checkpoint,manifest)
+    write_private_json(PRIVATE/"sales-with-images.json",rows)
+    summary={m:{state:n for (m0,state),n in status.items() if m0==m} for m in picked}
+    print("Real Sentinel-2 chips, safe aggregate:",summary,flush=True)
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser()
+    p.add_argument("--per-market",type=int,default=4)
+    run(p.parse_args().per_market)

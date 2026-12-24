@@ -20,3 +20,11 @@ Record retrieval timestamp, exact endpoint/resource, response hashes and counts 
 | Sentinel real-image acquisition and model plumbing | Not executed at gate definition | Genuine real imagery but engineering smoke only |
 | Matched T/F exploratory evaluation | Not executed at gate definition | Same rows and city-held-out development only if gates pass |
 | Confirmatory sealed analysis | Not authorized by this pilot | No outcomes or score access |
+
+### Reproducible engineering smoke entrypoints
+
+- Project env: run uv sync with extra pilot and the tracked lock, preserving project-local state only.
+- Intake: run the geoshift.acquire_dvf Python module from the project interpreter. It refuses to replace an existing snapshot.
+- Tabular: run the geoshift.benchmark module. Imagery: geoshift.imagery with per-market cap 4 for initial smoke, then an approved expansion to at most 24. Benchmark with images explicitly when ready.
+- Image engineering defaults frozen before collection: one nearest eligible real scene with deterministic tie-break; no quality-driven search after failures. 64 × 64 at native red 10 m on common grid; 20 m SCL nearest-neighbor after windowing. Spatial validity ≥93%, clear support ≥60%, cloud 8–10 and shadow 3 reported separately. Retrospective date filtering occurs locally using coarse municipal boxes and whole monthly public catalog queries. Local range-only COG access caps reserved bytes below 384 MiB per run. No use of this QA-filtered subset to claim natural quality robustness.
+- Upstream dependency pin and private data artifacts are distinct; never copy local artifacts to Git even to make a smoke run reproducible.

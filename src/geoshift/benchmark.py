@@ -136,6 +136,26 @@ def e2e(rows, include_images):
     return result
 
 
+def verify_image_manifest(rows, manifest):
+    from .imagery import ASSETS, COLLECTION, MIN_CLEAR, MIN_VALID, key_for
+    if manifest["collection"]!=COLLECTION or manifest["scl_rule"]!={"min_valid":MIN_VALID,"min_clear":MIN_CLEAR}:
+        raise ValueError("unexpected image manifest contract")
+    for r in rows:
+        if r.get("image_features") is None:
+            continue
+        key=key_for(r)
+        a=manifest["attempts"].get(key,{})
+        if (r["chip_key"]!=key or a.get("status")!="accepted"
+            or a.get("effective_t0")!=r["t0"] or a.get("scene_id")!=r["scene_id"]
+            or a.get("scene_acquired")!=r["scene_acquired"] or a.get("chip_sha256")!=r["chip_sha256"]
+            or a.get("features")!=r["image_features"] or set(a.get("assets",{}))!=set(ASSETS)
+            or a.get("qa",{}).get("clear",0)<MIN_CLEAR or a.get("qa",{}).get("spatial_valid",0)<MIN_VALID):
+            raise ValueError("private imagery manifest failed provenance match")
+        chip=PRIVATE/"chips"/(key+".npz")
+        if not chip.is_file() or hashlib.sha256(chip.read_bytes()).hexdigest()!=r["chip_sha256"]:
+            raise ValueError("private chip missing or wrong digest")
+
+
 def main():
     from importlib.metadata import version
     p=argparse.ArgumentParser()
@@ -143,6 +163,8 @@ def main():
     args=p.parse_args()
     file="sales-with-images.json" if args.images else "sales.json"
     rows=read_private_json(file)
+    if args.images:
+        verify_image_manifest(rows,read_private_json("chip-manifest.json"))
     result=e2e(rows,args.images)
     result["manifest_sha256"]=hashlib.sha256((PRIVATE/file).read_bytes()).hexdigest()
     result["catboost_version"]=version("catboost")
