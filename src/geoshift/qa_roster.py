@@ -80,6 +80,7 @@ def prepare(save=False):
         else:
             write_private_json(path,plan)
     print("Private unaudited roster aggregate only:",plan["planned"],"; novel sales:",len(rows),flush=True)
+    return plan
 
 
 if __name__ == "__main__":

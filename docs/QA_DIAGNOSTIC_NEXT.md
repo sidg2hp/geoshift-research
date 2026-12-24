@@ -41,3 +41,10 @@ the new output schema/caps and place stage telemetry, planned/attempted/censored
 counts and scene-date diagnostics in the separately versioned batch. Existing
 instrumentation records private QA rejection stage and overlapping flags;
 these are not yet connected to a new roster executor. No imagery was launched.
+
+The metadata-only audit is separately bounded to 48 official whole-mutation
+queries (five allowlisted identity/type fields, no price or address) and an
+outer timeout of 900 seconds. The script records an unresolved attempt
+atomically before each request, never substitutes a roster member, and pauses
+the batch on transport/integrity failure. Do not continue automatically after
+an interrupted or unresolved source query.
