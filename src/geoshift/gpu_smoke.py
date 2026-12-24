@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import subprocess
 import sys
 import time
@@ -23,7 +22,10 @@ def sensor():
     values=row.split(",")
     if len(values)!=3 or "RTX 3050" not in values[0]:
         raise RuntimeError("Expected one RTX 3050 with readable NVIDIA telemetry")
-    return int(values[1]),int(values[2])
+    readings=float(values[1]),float(values[2])
+    if not all(math.isfinite(x) and x>=0 for x in readings):
+        raise RuntimeError("Invalid NVIDIA telemetry")
+    return readings
 
 
 def worker(kind):
