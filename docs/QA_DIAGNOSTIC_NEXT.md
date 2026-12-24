@@ -55,3 +55,39 @@ start marker, no replacement, the same scene/QA path, and no trainers.
 Only per-stratum coverage and aggregate QA-stage/flag and scene-date cluster
 sizes are reported. A killed or partial invocation is not automatically
 resumed; derive censored counts from its existing atomic manifest.
+
+## Completed diagnostic (25 December, 01:27–01:41 IST)
+
+All 48 prospectively frozen sales passed the exact metadata audit. Every
+commune-quarter stratum contributed its planned four attempts; none were
+censored or unresolved. The completed export and chip manifest match the
+audited roster and original fields, and no sale or parcel overlaps the
+previous 96-sale imagery batch.
+
+| Development commune | Attempted | Accepted | Fixed-QA rejection |
+|---|---:|---:|---:|
+| Bordeaux | 16 | 1 | 15 |
+| Nantes | 16 | 3 | 13 |
+| Toulouse | 16 | 4 | 12 |
+| Total | 48 | 8 | 40 |
+
+All 40 rejects failed the clear-pixel threshold at the early red/SCL screen;
+11 also failed its spatial-validity threshold. Among the eight that passed
+the early screen, none failed the full-band QA. The 48 selected scene instances
+span 40 UTC acquisition dates, with a maximum of three instances per date.
+Dates measure clustering only and are not independent observations. The
+invocation reserved 101,190,219 asset-range bytes and 16,443,358 catalog
+response bytes, within both caps. No image model or selector was fitted.
+This diagnostic does not identify the proportion of failures caused by clouds,
+shadows, other rejected classes, or missing data, and does not justify lowering
+the original threshold or changing the chosen scene.
+
+**Next bounded measurement, not launched:** first unit-test additive
+clear-pixel loss accounting using synthetic SCL/validity fixtures: red invalid,
+SCL no-data among red-valid pixels, and disallowed SCL classes among remaining
+valid pixels, with cloud/shadow/other bins. Require the disjoint bins plus
+clear pixels to sum to all 4,096 chip pixels without changing the QA decision.
+If a separately approved, equally bounded audit later supplies a fresh
+disjoint roster, record only aggregate counts; do not refetch these 48 or
+interpret date clusters as independent. No further GPU work follows from
+this bottleneck.
