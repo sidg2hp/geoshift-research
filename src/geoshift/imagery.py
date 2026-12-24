@@ -12,6 +12,7 @@ import math
 from pathlib import Path
 import re
 import threading
+import time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -322,8 +323,12 @@ def run(per_market):
     cache={}
     picked=Counter()
     status=Counter()
+    by_market=[[r for r in rows if r["market"]==m] for m in sorted(cfg["markets"])]
+    work_order=[group[i] for i in range(max(map(len,by_market),default=0))
+                for group in by_market if i<len(group)]
+    resumable_failures={"catalog_asset_or_schema_failed","catalog_http_failed"}
     with ScanProxy(MAX_TOTAL_ASSET) as proxy:
-        for row in rows:
+        for row in work_order:
             if proxy.fatal_status is not None:
                 raise ImageReject(f"provider_access_stopped_http_{proxy.fatal_status}")
             m=row["market"]
@@ -333,12 +338,15 @@ def run(per_market):
                 continue
             picked[m]+=1
             record=manifest["attempts"].get(k)
-            if record and record["status"]=="accepted":
-                chip=folder/(k+".npz")
-                if not chip.is_file() or hashlib.sha256(chip.read_bytes()).hexdigest()!=record["chip_sha256"]:
-                    raise ValueError("existing chip data changed")
+            if record and record["status"] not in resumable_failures:
+                if record["status"]=="accepted":
+                    chip=folder/(k+".npz")
+                    if not chip.is_file() or hashlib.sha256(chip.read_bytes()).hexdigest()!=record["chip_sha256"]:
+                        raise ValueError("existing chip data changed")
                 outcome=record
             else:
+                attempt_start=time.monotonic()
+                bytes_before=proxy.bytes
                 outcome={"status":"no_eligible_scene"}
                 try:
                     items=candidate_items(row,cfg["markets"][m],cache)
@@ -362,6 +370,8 @@ def run(per_market):
                     outcome={"status":"catalog_http_failed"}
                 except (OSError,rasterio.errors.RasterioError,KeyError,ValueError):
                     outcome={"status":"catalog_asset_or_schema_failed"}
+                outcome["remote_range_bytes_reserved"]=proxy.bytes-bytes_before
+                outcome["attempt_seconds"]=round(time.monotonic()-attempt_start,2)
                 manifest["attempts"][k]=outcome
                 write_private_json(checkpoint,manifest)
             row["image_status"]=outcome["status"]
