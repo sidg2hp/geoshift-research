@@ -237,43 +237,61 @@ def candidate_items(row,city,cache):
     return sorted(items,key=lambda i:(-utc_datetime(i["properties"]["datetime"]).timestamp(),i["id"]))
 
 
+def qa_for(scl, valid):
+    import numpy as np
+    spatial=np.logical_and.reduce(valid) & (scl!=0)
+    cloud=np.isin(scl,[8,9,10]); shadow=scl==3
+    clear=spatial & ~np.isin(scl,[1,3,8,9,10,11])
+    qa={"spatial_valid":float(spatial.mean()),"clear":float(clear.mean()),
+        "cloud":float(cloud.mean()),"shadow":float(shadow.mean()),
+        "cloud_denominator":"all 4096 chip pixels"}
+    return clear,qa
+
+
+def qa_pass(qa):
+    return qa["spatial_valid"]>=MIN_VALID and qa["clear"]>=MIN_CLEAR
+
+
 def read_chip(row,item,proxy):
     import numpy as np
     import rasterio as rio
     from rasterio.warp import transform, reproject, Resampling
     from rasterio.windows import Window, bounds, from_bounds
 
-    values,valid,provenance=[],[],{}
+    values,valid=[],[]
+    meta={k:band_metadata(item,k) for k in ASSETS}
+    provenance={k:{"href":u,**spec} for k,(u,spec) in meta.items()}
     env={"GDAL_DISABLE_READDIR_ON_OPEN":"EMPTY_DIR","CPL_VSIL_CURL_ALLOWED_EXTENSIONS":".tif",
-         "GDAL_HTTP_MAX_RETRY":"0","GDAL_HTTP_TIMEOUT":"25","VSI_CACHE":"FALSE",
+         "GDAL_HTTP_MAX_RETRY":"0","GDAL_HTTP_TIMEOUT":"30","VSI_CACHE":"FALSE",
          "GDAL_HTTP_MULTIRANGE":"NO","CPL_CURL_VERBOSE":"NO"}
+
+    def metric_10m(d):
+        if (abs(d.res[0]-10)>.001 or abs(d.res[1]-10)>.001 or not d.crs
+            or d.crs.is_geographic or str(d.crs.linear_units).lower() not in {"metre","meter"}):
+            raise ImageReject("non_metric_or_unexpected_band_grid")
+
+    def append_values(d,k,win):
+        raw=d.read(1,window=win,masked=True)
+        if raw.shape!=(SIZE,SIZE):
+            raise ImageReject("unexpected_chip_dimensions")
+        spec=meta[k][1]
+        valid.append((~np.ma.getmaskarray(raw)) & (raw.data!=spec["nodata"]))
+        values.append(raw.data.astype("float32")*spec["scale"]+spec["offset"])
+
     with rio.Env(**env):
-        for k in BANDS:
-            url,spec=band_metadata(item,k)
-            provenance[k]={"href":url,**spec}
-            with rio.open(proxy.register(url)) as d:
-                if (abs(d.res[0]-10)>.001 or abs(d.res[1]-10)>.001 or not d.crs
-                    or d.crs.is_geographic or str(d.crs.linear_units).lower() not in {"metre","meter"}):
-                    raise ImageReject("non_metric_or_unexpected_band_grid")
-                if k=="red":
-                    px,py=transform("EPSG:4326",d.crs,[row["longitude"]],[row["latitude"]])
-                    rr,cc=d.index(px[0],py[0])
-                    window=Window(cc-SIZE//2,rr-SIZE//2,SIZE,SIZE)
-                    if cc-SIZE//2<0 or rr-SIZE//2<0 or cc+SIZE//2>d.width or rr+SIZE//2>d.height:
-                        raise ImageReject("outside_native_full_footprint")
-                    reference=d.crs,d.transform
-                    chip_transform=d.window_transform(window)
-                    box=bounds(window,d.transform)
-                elif (d.crs,d.transform)!=reference:
-                    raise ImageReject("reflectance_bands_off_grid")
-                raw=d.read(1,window=window,masked=True)
-                if raw.shape!=(SIZE,SIZE):
-                    raise ImageReject("unexpected_chip_dimensions")
-                valid.append((~np.ma.getmaskarray(raw)) & (raw.data!=spec["nodata"]))
-                values.append(raw.data.astype("float32")*spec["scale"]+spec["offset"])
-        url,spec=band_metadata(item,"scl")
-        provenance["scl"]={"href":url,**spec}
-        with rio.open(proxy.register(url)) as d:
+        with rio.open(proxy.register(meta["red"][0])) as d:
+            metric_10m(d)
+            px,py=transform("EPSG:4326",d.crs,[row["longitude"]],[row["latitude"]])
+            rr,cc=d.index(px[0],py[0])
+            window=Window(cc-SIZE//2,rr-SIZE//2,SIZE,SIZE)
+            if cc-SIZE//2<0 or rr-SIZE//2<0 or cc+SIZE//2>d.width or rr+SIZE//2>d.height:
+                raise ImageReject("outside_native_full_footprint")
+            reference=d.crs,d.transform
+            chip_transform=d.window_transform(window)
+            box=bounds(window,d.transform)
+            append_values(d,"red",window)
+
+        with rio.open(proxy.register(meta["scl"][0])) as d:
             if d.crs!=reference[0] or any(abs(v-20)>.001 for v in d.res):
                 raise ImageReject("scl_unexpected_grid")
             ww=from_bounds(*box,d.transform)
@@ -286,13 +304,20 @@ def read_chip(row,item,proxy):
             reproject(a,scl,src_transform=d.window_transform(sw),src_crs=d.crs,src_nodata=0,
                 dst_transform=chip_transform,dst_crs=reference[0],dst_nodata=0,resampling=Resampling.nearest)
 
-    spatial=np.logical_and.reduce(valid) & (scl!=0)
-    cloud=np.isin(scl,[8,9,10]); shadow=scl==3
-    clear=spatial & ~np.isin(scl,[1,3,8,9,10,11])
-    qa={"spatial_valid":float(spatial.mean()),"clear":float(clear.mean()),
-        "cloud":float(cloud.mean()),"shadow":float(shadow.mean()),
-        "cloud_denominator":"all 4096 chip pixels"}
-    if qa["spatial_valid"]<MIN_VALID or qa["clear"]<MIN_CLEAR:
+        # Red validity × SCL is an upper bound on the full-band clear
+        # intersection. A failed upper bound cannot recover from extra bands.
+        _,prescreen=qa_for(scl,valid)
+        if not qa_pass(prescreen):
+            raise ImageReject("chip_fails_preregistered_qa")
+        for k in BANDS[1:]:
+            with rio.open(proxy.register(meta[k][0])) as d:
+                metric_10m(d)
+                if (d.crs,d.transform)!=reference:
+                    raise ImageReject("reflectance_bands_off_grid")
+                append_values(d,k,window)
+
+    clear,qa=qa_for(scl,valid)
+    if not qa_pass(qa):
         raise ImageReject("chip_fails_preregistered_qa")
     arr=np.stack(values)
     features=[float(v) for b in arr for v in (b[clear].mean(),b[clear].std(),*np.quantile(b[clear],[.25,.75]))]

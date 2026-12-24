@@ -17,3 +17,17 @@ class ImageryContract(unittest.TestCase):
         self.assertTrue(supports_native_chip(p,item,"red"))
         item["assets"]["red"]["proj:transform"][2]=x[0]-10
         self.assertFalse(supports_native_chip(p,item,"red"))
+
+    def test_red_scl_prescreen_is_upper_bound_on_full_validity(self):
+        import numpy as np
+        from geoshift.imagery import qa_for,qa_pass
+        scl=np.full((64,64),4,dtype=np.uint8)
+        scl[:30,:]=9
+        red=np.ones(scl.shape,dtype=bool)
+        other=np.ones(scl.shape,dtype=bool)
+        other[-4:,:]=False
+        _,upper=qa_for(scl,[red])
+        _,full=qa_for(scl,[red,other])
+        self.assertFalse(qa_pass(upper))
+        self.assertLessEqual(full["clear"],upper["clear"])
+        self.assertLessEqual(full["spatial_valid"],upper["spatial_valid"])
