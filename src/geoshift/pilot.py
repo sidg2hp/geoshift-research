@@ -26,11 +26,16 @@ PREDICTORS = ("area_m2", "rooms", "longitude", "latitude")
 
 def read_config(path=CONFIG):
     cfg = json.loads(Path(path).read_text())
-    expected = {"Nantes", "Toulouse", "Bordeaux"}
-    if cfg["study"] != "development_only" or set(cfg["markets"]) != expected:
-        raise ValueError("Pilot supports only the three declared development communes.")
-    if not 1 <= cfg["lead_days"] <= 365 or not 1 <= cfg["max_rows_per_market"] <= 500:
-        raise ValueError("Lead and per-market sample bounds must be positive and in scope.")
+    actual = {name:(v["department"],v["commune"],v["bounds"]) for name,v in cfg["markets"].items()}
+    expected = {
+        "Nantes": ("44","44109",[-1.75,47.05,-1.35,47.4]),
+        "Toulouse": ("31","31555",[1.25,43.45,1.65,43.8]),
+        "Bordeaux": ("33","33063",[-.8,44.65,-.4,45.05]),
+    }
+    if cfg["study"] != "development_only" or cfg["source_year"] != 2024 or actual != expected:
+        raise ValueError("Pilot supports only the pinned development communes, geography, and vintage.")
+    if cfg["lead_days"] != 7 or cfg["max_rows_per_market"] != 160:
+        raise ValueError("Lead and sample bounds must match the pinned development protocol.")
     return cfg
 
 
@@ -137,8 +142,8 @@ def utc_datetime(s):
 
 
 def eligible_scene(acquired, t0):
-    # Conservative date-only retrospective boundary. UTC here only narrows the
-    # nominal date-based selection; no claim of verified public availability.
+    # Whole UTC-day embargo before t0, in addition to the seven-day sale lead.
+    # This narrows date-only capture eligibility but does not establish availability.
     dt = utc_datetime(acquired)
     boundary = datetime.combine(date.fromisoformat(t0), datetime.min.time(), timezone.utc)
     return boundary - timedelta(days=180) <= dt < boundary - timedelta(days=1)

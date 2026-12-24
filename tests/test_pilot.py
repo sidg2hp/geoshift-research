@@ -1,5 +1,6 @@
 import csv
 import gzip
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -60,6 +61,15 @@ class PilotContract(unittest.TestCase):
         rows=[row,dict(row,sale_id="synthetic-second"),dict(row,sale_id="synthetic-third",parcel_id="p3")]
         self.assertEqual(choose_sample(rows,2),choose_sample(list(reversed(rows)),2))
         self.assertEqual(choose_sample(rows,2)[1],1)
+
+    def test_cannot_remap_dev_name_to_other_geography(self):
+        cfg=json.loads(json.dumps(CFG))
+        cfg["markets"]["Nantes"]["commune"]="69123"
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"cfg.json"
+            path.write_text(json.dumps(cfg))
+            with self.assertRaisesRegex(ValueError,"pinned development"):
+                read_config(path)
 
     def test_real_output_path_guard(self):
         with self.assertRaises(ValueError):

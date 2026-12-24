@@ -10,7 +10,7 @@ requires-python = ">=3.11,<3.14"
 dependencies = []
 
 [project.optional-dependencies]
-pilot = ["numpy==2.2.6", "rasterio==1.4.3", "scikit-learn==1.6.1"]
+pilot = ["catboost==1.2.8", "numpy==2.2.6", "rasterio==1.4.3", "scikit-learn==1.6.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
