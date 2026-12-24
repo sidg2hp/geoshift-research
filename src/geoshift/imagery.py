@@ -252,6 +252,24 @@ def qa_pass(qa):
     return qa["spatial_valid"]>=MIN_VALID and qa["clear"]>=MIN_CLEAR
 
 
+class ChipQAReject(ImageReject):
+    """Private, coarse stage diagnostics without scene or location metadata."""
+
+    def __init__(self, stage, qa):
+        super().__init__("chip_fails_preregistered_qa")
+        self.diagnostic = {
+            "version": 1,
+            "stage": stage,
+            "below_spatial_valid": qa["spatial_valid"] < MIN_VALID,
+            "below_clear": qa["clear"] < MIN_CLEAR,
+        }
+
+
+def require_chip_qa(qa, stage):
+    if not qa_pass(qa):
+        raise ChipQAReject(stage, qa)
+
+
 def read_chip(row,item,proxy):
     import numpy as np
     import rasterio as rio
@@ -307,8 +325,7 @@ def read_chip(row,item,proxy):
         # Red validity × SCL is an upper bound on the full-band clear
         # intersection. A failed upper bound cannot recover from extra bands.
         _,prescreen=qa_for(scl,valid)
-        if not qa_pass(prescreen):
-            raise ImageReject("chip_fails_preregistered_qa")
+        require_chip_qa(prescreen, "red_scl_upper_bound")
         for k in BANDS[1:]:
             with rio.open(proxy.register(meta[k][0])) as d:
                 metric_10m(d)
@@ -317,8 +334,7 @@ def read_chip(row,item,proxy):
                 append_values(d,k,window)
 
     clear,qa=qa_for(scl,valid)
-    if not qa_pass(qa):
-        raise ImageReject("chip_fails_preregistered_qa")
+    require_chip_qa(qa, "full_band_intersection")
     arr=np.stack(values)
     features=[float(v) for b in arr for v in (b[clear].mean(),b[clear].std(),*np.quantile(b[clear],[.25,.75]))]
     if not np.isfinite(features).all():
@@ -408,6 +424,8 @@ def run(per_market, expanded=False):
                             "catalog_created":item["properties"].get("created"),
                             "effective_t0":row["t0"],"assets":prov,"qa":qa,"box":box,"crs":crs,
                             "features":feat,"chip_sha256":hashlib.sha256(chip.read_bytes()).hexdigest()}
+                except ChipQAReject as exc:
+                    outcome={"status":str(exc),"qa_diagnostic":exc.diagnostic}
                 except ImageReject as exc:
                     outcome={"status":str(exc)}
                 except HTTPError as exc:

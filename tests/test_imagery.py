@@ -31,3 +31,26 @@ class ImageryContract(unittest.TestCase):
         self.assertFalse(qa_pass(upper))
         self.assertLessEqual(full["clear"],upper["clear"])
         self.assertLessEqual(full["spatial_valid"],upper["spatial_valid"])
+
+    def test_qa_stage_diagnostics_preserve_terminal_rule(self):
+        import numpy as np
+        from geoshift.imagery import ChipQAReject, qa_for, require_chip_qa
+        scl = np.full((64, 64), 4, dtype=np.uint8)
+        valid = np.ones(scl.shape, dtype=bool)
+        missing = np.zeros(scl.shape, dtype=bool)
+        _, upper = qa_for(scl, [valid])
+        _, lower = qa_for(scl, [valid, missing])
+        require_chip_qa(upper, "red_scl_upper_bound")
+        for stage in ("red_scl_upper_bound", "full_band_intersection"):
+            with self.subTest(stage=stage):
+                with self.assertRaises(ChipQAReject) as caught:
+                    require_chip_qa(lower, stage)
+                self.assertEqual(str(caught.exception), "chip_fails_preregistered_qa")
+                self.assertEqual(caught.exception.diagnostic, {
+                    "version": 1, "stage": stage, "below_spatial_valid": True, "below_clear": True})
+        scl.fill(9)
+        _, cloud = qa_for(scl, [valid])
+        with self.assertRaises(ChipQAReject) as caught:
+            require_chip_qa(cloud, "red_scl_upper_bound")
+        self.assertFalse(caught.exception.diagnostic["below_spatial_valid"])
+        self.assertTrue(caught.exception.diagnostic["below_clear"])
