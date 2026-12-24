@@ -12,6 +12,7 @@ import math
 from pathlib import Path
 import re
 import threading
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -62,6 +63,7 @@ class ScanProxy:
     def __init__(self,budget):
         self.budget,self.bytes,self.lock=budget,0,threading.Lock()
         self.assets={}
+        self.fatal_status=None
         parent=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):
@@ -71,6 +73,8 @@ class ScanProxy:
             def do_GET(self):
                 self.proxy(head=False)
             def proxy(self,head):
+                if parent.fatal_status is not None:
+                    return self.send_error(503,"provider access stopped")
                 url=parent.assets.get(self.path)
                 rg=self.headers.get("Range")
                 if url is None or (not head and not re.fullmatch(r"bytes=\d+-\d+",rg or "")):
@@ -92,18 +96,35 @@ class ScanProxy:
                         length=int(response.headers["Content-Length"])
                         if not head and (length>want or length<=0 or response.headers.get("Content-Range") is None):
                             return self.send_error(502,"invalid range length")
-                        buf=b"" if head else response.read(length)
-                        if not head and len(buf)!=length:
-                            return self.send_error(502,"short range body")
                         self.send_response(response.status)
                         for f in ("Content-Length","Content-Range","Accept-Ranges","Content-Type"):
                             if response.headers.get(f):
                                 self.send_header(f,response.headers[f])
                         self.end_headers()
-                        if not head:
-                            self.wfile.write(buf)
+                        remaining=0 if head else length
+                        while remaining:
+                            # Stream inside the reserved range. Returning headers
+                            # immediately also avoids a spurious client timeout.
+                            chunk=response.read(min(remaining,64*1024))
+                            if not chunk:
+                                self.close_connection=True
+                                return
+                            self.wfile.write(chunk)
+                            remaining-=len(chunk)
+                except (BrokenPipeError,ConnectionResetError):
+                    self.close_connection=True
+                except HTTPError as exc:
+                    if exc.code in (403,429):
+                        parent.fatal_status=exc.code
+                    try:
+                        return self.send_error(502,"public COG status failure")
+                    except (BrokenPipeError,ConnectionResetError):
+                        self.close_connection=True
                 except (OSError,ValueError,KeyError):
-                    return self.send_error(502,"public COG read failed")
+                    try:
+                        return self.send_error(502,"public COG read failed")
+                    except (BrokenPipeError,ConnectionResetError):
+                        self.close_connection=True
         self.server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
 
@@ -303,6 +324,8 @@ def run(per_market):
     status=Counter()
     with ScanProxy(MAX_TOTAL_ASSET) as proxy:
         for row in rows:
+            if proxy.fatal_status is not None:
+                raise ImageReject(f"provider_access_stopped_http_{proxy.fatal_status}")
             m=row["market"]
             k=key_for(row)
             if picked[m]>=per_market:
@@ -333,6 +356,10 @@ def run(per_market):
                             "features":feat,"chip_sha256":hashlib.sha256(chip.read_bytes()).hexdigest()}
                 except ImageReject as exc:
                     outcome={"status":str(exc)}
+                except HTTPError as exc:
+                    if exc.code in (403,429):
+                        raise ImageReject(f"provider_access_stopped_http_{exc.code}") from None
+                    outcome={"status":"catalog_http_failed"}
                 except (OSError,rasterio.errors.RasterioError,KeyError,ValueError):
                     outcome={"status":"catalog_asset_or_schema_failed"}
                 manifest["attempts"][k]=outcome
