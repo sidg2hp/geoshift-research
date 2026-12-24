@@ -161,8 +161,14 @@ def main():
     from importlib.metadata import version
     p=argparse.ArgumentParser()
     p.add_argument("--images",action="store_true")
+    p.add_argument("--expanded-tabular",action="store_true")
     args=p.parse_args()
-    file="sales-with-images.json" if args.images else "sales.json"
+    if args.images and args.expanded_tabular:
+        p.error("expanded imagery has not been preregistered")
+    if args.expanded_tabular and read_private_json("expanded-v1/audit-progress.json")["status"]!="audit_complete_not_scored":
+        raise ValueError("expanded audit is incomplete")
+    file=("expanded-v1/sales.json" if args.expanded_tabular else
+          "sales-with-images.json" if args.images else "sales.json")
     rows=read_private_json(file)
     if args.images:
         verify_image_manifest(rows,read_private_json("chip-manifest.json"))
@@ -172,7 +178,8 @@ def main():
     result["git"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
     result["median_price_bands_eur"]={m:int(round(statistics.median(r["price_eur"] for r in rows if r["market"]==m),-4))
                                   for m in result["tabular_support"]}
-    output=PRIVATE/("score-with-images.json" if args.images else "score-tabular.json")
+    output=PRIVATE/("expanded-v1/score-tabular.json" if args.expanded_tabular else
+                    "score-with-images.json" if args.images else "score-tabular.json")
     write_private_json(output,result)
     # Only safe cohort counts and coarse aggregate MAE metrics, never per-sale data.
     print("Cohort counts:",result["tabular_support"])
