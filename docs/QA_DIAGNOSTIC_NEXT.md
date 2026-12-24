@@ -23,3 +23,21 @@ quality judgment. A mixed or sparse signal means no mechanism claim. On
 previous acceptance rates this is failure-mode screening, not support for
 cross-market performance, a selector or model training. No fetch until the
 new cohort, disjointness, and stage-level instrumentation are validated.
+
+## Private roster readiness
+
+All 96 earlier attempted sales already contain exact, unique parcel identifiers
+in the private audited table. The completed image export and manifest were
+verified against that table. The pinned, already-cached DVF files yielded a
+deterministic prospective roster of 48 distinct sale/parcel keys with no prior
+key/parcel overlap, four in each of the 12 strata. No network lookup was needed
+to recover old identifiers. The roster has no labels, addresses, or
+coordinates; it is private and explicitly **not mutation-audited**.
+
+The next step is a separate, bounded metadata-only whole-resource mutation
+audit for the frozen new keys, with no replenishment on rejection. Pass the
+exact sale/parcel/commune match and isolated-house audit before imagery. Pin
+the new output schema/caps and place stage telemetry, planned/attempted/censored
+counts and scene-date diagnostics in the separately versioned batch. Existing
+instrumentation records private QA rejection stage and overlapping flags;
+these are not yet connected to a new roster executor. No imagery was launched.
