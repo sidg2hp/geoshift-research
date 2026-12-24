@@ -51,6 +51,9 @@ if __name__=="__main__":
     opts=parser.parse_args()
     fn="sales-with-images.json" if opts.images else "sales.json"
     rows=read_private_json(fn)
+    if opts.images:
+        from .benchmark import verify_image_export
+        verify_image_export(rows, read_private_json("sales.json"), read_private_json("chip-manifest.json"))
     validate_rows(rows,read_config())
     summary=summarize(rows,opts.images)
     context={"status":"development_descriptive_only", "sources_hash":sha256((PRIVATE/fn).read_bytes()).hexdigest(),

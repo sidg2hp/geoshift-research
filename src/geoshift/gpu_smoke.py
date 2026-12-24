@@ -46,7 +46,10 @@ def worker(kind):
         x=np.asarray([tabular(r) for r in rows],dtype=np.float32)
         y=np.log([r["price_eur"] for r in rows])
     else:
-        rows=[r for r in read_private_json("sales-with-images.json") if r.get("image_features") is not None]
+        from .benchmark import verify_image_export
+        rows=read_private_json("sales-with-images.json")
+        verify_image_export(rows, read_private_json("sales.json"), read_private_json("chip-manifest.json"))
+        rows=[r for r in rows if r["image_status"] == "accepted"]
         if len(rows)<4 or len({r["market"] for r in rows})<2:
             raise RuntimeError("need four authentic accepted chips across at least two development communes")
         rows=rows[:32]

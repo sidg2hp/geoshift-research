@@ -136,13 +136,43 @@ def e2e(rows, include_images):
     return result
 
 
+def verify_image_export(rows, base, manifest):
+    from .imagery import key_for
+
+    added = {"image_status", "chip_key", "chip_sha256", "image_features",
+             "scene_id", "scene_acquired", "image_qa_accepted"}
+    original = {key_for(r): r for r in base}
+    exported = {key_for(r): r for r in rows}
+    attempts = manifest["attempts"]
+    if (len(original) != len(base) or len(exported) != len(rows)
+            or original.keys() != exported.keys() or not attempts.keys() <= original.keys()):
+        raise ValueError("imagery export has missing, duplicate or unknown sales")
+    for key, row in exported.items():
+        if {k:v for k,v in row.items() if k not in added} != original[key]:
+            raise ValueError("imagery export changed original sale fields")
+        attempt = attempts.get(key)
+        status = attempt["status"] if attempt is not None else "not_in_bounded_image_sample"
+        fields = added if status == "accepted" else {"image_status"}
+        if (row.get("image_status") != status or added.intersection(row) != fields
+                or (status == "accepted" and row["image_qa_accepted"] is not True)):
+            raise ValueError("imagery export is stale or inconsistent with manifest")
+    verify_image_manifest(rows, manifest)
+
+
+def valid_qa(qa, min_clear, min_valid):
+    if not isinstance(qa, dict):
+        return False
+    return all(type(qa.get(field)) in (int, float) and minimum <= qa[field] <= 1
+               for field, minimum in (("clear", min_clear), ("spatial_valid", min_valid)))
+
+
 def verify_image_manifest(rows, manifest):
     from .imagery import ASSETS, COLLECTION, MIN_CLEAR, MIN_VALID, key_for
     if (manifest["collection"]!=COLLECTION or manifest.get("footprint_policy")!="catalog_native_red_scl_v1"
         or manifest["scl_rule"]!={"min_valid":MIN_VALID,"min_clear":MIN_CLEAR}):
         raise ValueError("unexpected image manifest contract")
     for r in rows:
-        if r.get("image_features") is None:
+        if r.get("image_status") != "accepted":
             continue
         key=key_for(r)
         a=manifest["attempts"].get(key,{})
@@ -150,7 +180,7 @@ def verify_image_manifest(rows, manifest):
             or a.get("effective_t0")!=r["t0"] or a.get("scene_id")!=r["scene_id"]
             or a.get("scene_acquired")!=r["scene_acquired"] or a.get("chip_sha256")!=r["chip_sha256"]
             or a.get("features")!=r["image_features"] or set(a.get("assets",{}))!=set(ASSETS)
-            or a.get("qa",{}).get("clear",0)<MIN_CLEAR or a.get("qa",{}).get("spatial_valid",0)<MIN_VALID):
+            or not valid_qa(a.get("qa"), MIN_CLEAR, MIN_VALID)):
             raise ValueError("private imagery manifest failed provenance match")
         chip=PRIVATE/"chips"/(key+".npz")
         if not chip.is_file() or hashlib.sha256(chip.read_bytes()).hexdigest()!=r["chip_sha256"]:
@@ -171,7 +201,7 @@ def main():
           "sales-with-images.json" if args.images else "sales.json")
     rows=read_private_json(file)
     if args.images:
-        verify_image_manifest(rows,read_private_json("chip-manifest.json"))
+        verify_image_export(rows,read_private_json("sales.json"),read_private_json("chip-manifest.json"))
     result=e2e(rows,args.images)
     result["manifest_sha256"]=hashlib.sha256((PRIVATE/file).read_bytes()).hexdigest()
     result["catboost_version"]=version("catboost")
