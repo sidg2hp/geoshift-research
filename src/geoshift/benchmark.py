@@ -62,11 +62,12 @@ def cross_geo(rows, held):
     return train,test
 
 
-def model_prediction(train,test,fx):
+def model_prediction(train,test,fx,backend="CPU"):
     from catboost import CatBoostRegressor
     m=CatBoostRegressor(iterations=120,depth=3,learning_rate=.05,
         loss_function="MAE",random_seed=1729,thread_count=2,
-        verbose=False,allow_writing_files=False,task_type="CPU")
+        verbose=False,allow_writing_files=False,task_type=backend,
+        **({"devices":"0"} if backend=="GPU" else {}))
     m.fit([fx(r) for r in train],[math.log(r["price_eur"]) for r in train])
     out=[float(y) for y in m.predict([fx(r) for r in test])]
     if len(out)!=len(test) or any(not math.isfinite(y) for y in out):
