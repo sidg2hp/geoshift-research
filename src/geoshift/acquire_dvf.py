@@ -23,6 +23,7 @@ AUDIT_COLUMNS = ("id_mutation", "code_commune", "numero_disposition", "id_parcel
 MAX_CSV_BYTES = 16 * 1024 * 1024
 MAX_REQUESTS = 84
 PAUSE_SEC = .33
+SOURCE_SCHEMA = "geoshift.dvf-source/v1"
 
 
 def fetch(params, max_bytes):
@@ -67,7 +68,9 @@ def stage_commune(target, city):
     if count == 0:
         raise ValueError("official export returned no in-cohort records")
     # Preserve exact accepted resource response in deterministic gzip on the private device only.
-    target.write_bytes(gzip.compress(body,mtime=0))
+    temporary=target.with_suffix(target.suffix+".tmp")
+    temporary.write_bytes(gzip.compress(body,mtime=0))
+    temporary.replace(target)
     receipt["rows_checked"] = count
     return receipt
 
@@ -111,6 +114,7 @@ def run(cap):
     validate_rows(accepted,cfg)
     write_private_json(PRIVATE/"sales.json",accepted)
     write_private_json(PRIVATE/"source-manifest.json",{
+        "schema":SOURCE_SCHEMA,
         "status":"development_engineering_only",
         "source":SOURCE,"resource_id":RESOURCE,"source_year":2024,
         "cutoff":"7 days before realized sale; closed transactions retrospectively aligned.",
