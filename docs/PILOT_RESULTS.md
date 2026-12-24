@@ -114,3 +114,22 @@ meets the already-fixed row and spatial-cell support gate on the completed expor
 ```sh
 timeout --signal=TERM --kill-after=15s 3600 .venv/bin/python -m geoshift.imagery --expanded-v1 --per-market 32
 ```
+
+### Completed expanded-v1 feasibility (25 December, 01:12 IST)
+
+| Development commune | Attempted | Accepted | Rejected by fixed chip QA | Pending |
+|---|---:|---:|---:|---:|
+| Bordeaux | 32 | 1 | 31 | 0 |
+| Nantes | 32 | 3 | 29 | 0 |
+| Toulouse | 32 | 13 | 19 | 0 |
+| Total | 96 | 17 | 79 | 0 |
+
+The single invocation finished with exit 0, reusing 48 prior outcomes and
+reserving 59,899,030 asset range bytes for the new work. The expanded scorer
+verified the full manifest/export and chip integrity, reproduced the earlier
+three-city tabular macro log MAEs (0.41027 median, 0.44731 coordinates + date,
+0.35807 structural + coordinates + date), and returned
+`insufficient_verified_image_rows_or_spatial_cells`. No paired image estimate,
+new image model training, or independent confirmation is claimed. Bordeaux and
+Nantes already fail the fixed 12-image row minimum. These overlapping
+development cohorts are not new evidence for model efficacy.
