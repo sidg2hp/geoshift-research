@@ -45,3 +45,23 @@ Memory readings are sampled device-wide free memory, not measured process peak o
 ## Reproduction and limitations
 
 CPU code HEAD at execution: 83bd66d9d4bd57cd6517248ec3287aa2126cb8c0. Private input manifest SHA-256 bc42471d9ad7867d4bc8bd34d8a8a5cfb74a3bf64edf0b4e7ba39d774c2e4baa; aggregate private score manifest SHA-256 f4a7de97edddf4fa9a8f9b0d3f31f6c9f65be29fd594f399a0b640a6402915ba. uv.lock pins versions; raw response, row data, price/coordinate pairs, IDs, scene-linked chips and models remain outside Git. Run the approved acquisition and private scoring entrypoints on the owner machine, rather than releasing a record-level reproducibility artifact. A separately verified imagery stage may amend this aggregate report; this tabular result does not depend on it. No matched image score or learned gate is claimed here.
+
+## Separate expanded, preregistered development-only tabular check
+
+Executed after the small-pilot report, using the separately preregistered expansion procedure. No new source export, no final/calibration outcome, no imagery in this evaluation, and no change to the fixed CatBoost hyperparameters. From the same cached 2024 files, verified 96 unique eligible sale rows: 48 prior exact attestations and 48 new metadata-only full-resource cardinality queries across the three approved communes. Checkpointed batches had no unresolved requests at completion and no quarantined candidates in these 96. Automated cardinality checks still do not replace the manual audit.
+
+| Held-out development commune | Sales | Coarse 2-km cells | Source median log MAE | Coordinates + t0 log MAE | Structure + coordinates + t0 log MAE |
+|---|---:|---:|---:|---:|---:|
+| Bordeaux | 32 | 9 | 0.52747 | 0.52536 | 0.41932 |
+| Nantes | 32 | 13 | 0.32735 | 0.42211 | 0.35795 |
+| Toulouse | 32 | 16 | 0.37599 | 0.39446 | 0.29696 |
+| Equally weighted city-macro | 96 | not pooled | 0.41027 | 0.44731 | 0.35807 |
+| Secondary macro EUR MAE | — | — | €198,348 | €214,672 | €179,640 |
+
+The coordinate/date-only comparator **worsened** relative to training-source median on this macro metric. The structural anchor helps on average but loses to the median in Nantes; this is an observed heterogeneous result, not confirmed transportability. These data overlap the small pilot, so they are not an independent replication. Separate CIs/effective-block analysis and a locked independent geography are needed for confirmatory claims. No learned selector: the three already-used development communes cannot independently support nested geographically honest base/gate fitting, separate calibration and a meaningful untouched evaluation here.
+
+Bordeaux filtered archive: 11,680 source rows; 5,461 grouped mutations; 542 accepted isolated houses before exact mutation audits (3 repeat parcels later removed); 1,420,111 decompressed bytes, SHA-256 254110854b131b1af09909df3cd75a4461945a34a99b9bd4d328c237ba1b6d25. Expanded CPU HEAD 882bd8075b448130e973d486c86015d48da9b51a; input manifest SHA-256 b810730b71c1b03d9d11d54df931b2d80ea2e79a7f6cc459abe00fe3601ed466; score manifest SHA-256 3aaa17d776f1682cab78bfd8f9b56c4b27ae0a9ae147abcc151ccc8644869b49.
+
+## Descriptive EDA on the first 48
+
+Rounded price quartiles (nearest €25k): Nantes €325k/€400k/€475k; Toulouse €275k/€325k/€475k. Rounded floor area quartiles (nearest 10 m²): Nantes 80/100/120; Toulouse 80/90/130. These are diagnostics of the retained cohort; aggregation does not solve selection effects from one-row, one-parcel, one-house eligibility and city sampling.
