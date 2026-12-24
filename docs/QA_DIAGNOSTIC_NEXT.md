@@ -91,3 +91,10 @@ If a separately approved, equally bounded audit later supplies a fresh
 disjoint roster, record only aggregate counts; do not refetch these 48 or
 interpret date clusters as independent. No further GPU work follows from
 this bottleneck.
+
+The offline loss-partition prototype is now fixture-tested only (no new
+properties and no production telemetry hook). The fixtures cover every
+existing 0–15 class value, red-invalid priority even over a flagged SCL
+class, and nearest-neighbor 20 m→10 m alignment and nodata propagation on a
+synthetic grid. The partition checks one and only one bucket per pixel and
+uses the existing clear mask directly; it does not redefine classes or gates.
