@@ -99,7 +99,7 @@ def e2e(rows, include_images):
         raise ValueError("one development commune lacks support; no silent dropping")
     img=[r for r in rows if r.get("image_features") is not None]
     img_support=support(img,12)
-    img_gate=include_images and len(img_support)>=2 and set(img_support)==set(tab_support)
+    img_gate=include_images and len(img_support)>=2 and set(img_support)==set(tab_support)=={r["market"] for r in rows}
     if img_gate:
         for r in img:
             visual(r)
@@ -136,7 +136,7 @@ def e2e(rows, include_images):
     return result
 
 
-def verify_image_export(rows, base, manifest):
+def verify_image_export(rows, base, manifest, chip_folder=None, require_complete=False):
     from .imagery import key_for
 
     added = {"image_status", "chip_key", "chip_sha256", "image_features",
@@ -147,6 +147,8 @@ def verify_image_export(rows, base, manifest):
     if (len(original) != len(base) or len(exported) != len(rows)
             or original.keys() != exported.keys() or not attempts.keys() <= original.keys()):
         raise ValueError("imagery export has missing, duplicate or unknown sales")
+    if require_complete and (len(original) != 96 or attempts.keys() != original.keys()):
+        raise ValueError("expanded imagery acquisition is incomplete")
     for key, row in exported.items():
         if {k:v for k,v in row.items() if k not in added} != original[key]:
             raise ValueError("imagery export changed original sale fields")
@@ -156,7 +158,7 @@ def verify_image_export(rows, base, manifest):
         if (row.get("image_status") != status or added.intersection(row) != fields
                 or (status == "accepted" and row["image_qa_accepted"] is not True)):
             raise ValueError("imagery export is stale or inconsistent with manifest")
-    verify_image_manifest(rows, manifest)
+    verify_image_manifest(rows, manifest, chip_folder)
 
 
 def valid_qa(qa, min_clear, min_valid):
@@ -166,7 +168,7 @@ def valid_qa(qa, min_clear, min_valid):
                for field, minimum in (("clear", min_clear), ("spatial_valid", min_valid)))
 
 
-def verify_image_manifest(rows, manifest):
+def verify_image_manifest(rows, manifest, chip_folder=None):
     from .imagery import ASSETS, COLLECTION, MIN_CLEAR, MIN_VALID, key_for
     if (manifest["collection"]!=COLLECTION or manifest.get("footprint_policy")!="catalog_native_red_scl_v1"
         or manifest["scl_rule"]!={"min_valid":MIN_VALID,"min_clear":MIN_CLEAR}):
@@ -182,7 +184,7 @@ def verify_image_manifest(rows, manifest):
             or a.get("features")!=r["image_features"] or set(a.get("assets",{}))!=set(ASSETS)
             or not valid_qa(a.get("qa"), MIN_CLEAR, MIN_VALID)):
             raise ValueError("private imagery manifest failed provenance match")
-        chip=PRIVATE/"chips"/(key+".npz")
+        chip=(chip_folder or PRIVATE/"chips")/(key+".npz")
         if not chip.is_file() or hashlib.sha256(chip.read_bytes()).hexdigest()!=r["chip_sha256"]:
             raise ValueError("private chip missing or wrong digest")
 
@@ -190,26 +192,29 @@ def verify_image_manifest(rows, manifest):
 def main():
     from importlib.metadata import version
     p=argparse.ArgumentParser()
-    p.add_argument("--images",action="store_true")
-    p.add_argument("--expanded-tabular",action="store_true")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--images",action="store_true")
+    mode.add_argument("--expanded-tabular",action="store_true")
+    mode.add_argument("--expanded-images",action="store_true")
     args=p.parse_args()
-    if args.images and args.expanded_tabular:
-        p.error("expanded imagery has not been preregistered")
-    if args.expanded_tabular and read_private_json("expanded-v1/audit-progress.json")["status"]!="audit_complete_not_scored":
+    expanded=args.expanded_tabular or args.expanded_images
+    images=args.images or args.expanded_images
+    prefix="expanded-v1/" if expanded else ""
+    if expanded and read_private_json(prefix+"audit-progress.json")["status"]!="audit_complete_not_scored":
         raise ValueError("expanded audit is incomplete")
-    file=("expanded-v1/sales.json" if args.expanded_tabular else
-          "sales-with-images.json" if args.images else "sales.json")
+    file=prefix+("sales-with-images.json" if images else "sales.json")
     rows=read_private_json(file)
-    if args.images:
-        verify_image_export(rows,read_private_json("sales.json"),read_private_json("chip-manifest.json"))
-    result=e2e(rows,args.images)
+    if images:
+        verify_image_export(rows,read_private_json(prefix+"sales.json"),
+                            read_private_json(prefix+"chip-manifest.json"),
+                            PRIVATE/prefix/"chips",require_complete=expanded)
+    result=e2e(rows,images)
     result["manifest_sha256"]=hashlib.sha256((PRIVATE/file).read_bytes()).hexdigest()
     result["catboost_version"]=version("catboost")
     result["git"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
     result["median_price_bands_eur"]={m:int(round(statistics.median(r["price_eur"] for r in rows if r["market"]==m),-4))
                                   for m in result["tabular_support"]}
-    output=PRIVATE/("expanded-v1/score-tabular.json" if args.expanded_tabular else
-                    "score-with-images.json" if args.images else "score-tabular.json")
+    output=PRIVATE/prefix/("score-with-images.json" if images else "score-tabular.json")
     write_private_json(output,result)
     # Only safe cohort counts and coarse aggregate MAE metrics, never per-sale data.
     print("Cohort counts:",result["tabular_support"])
