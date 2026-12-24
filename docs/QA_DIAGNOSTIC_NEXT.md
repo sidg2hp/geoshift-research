@@ -48,3 +48,10 @@ outer timeout of 900 seconds. The script records an unresolved attempt
 atomically before each request, never substitutes a roster member, and pauses
 the batch on transport/integrity failure. Do not continue automatically after
 an interrupted or unresolved source query.
+
+The gated executor requires exact roster/audit parity and every metadata
+decision closed before contacting imagery. It uses one exclusive private
+start marker, no replacement, the same scene/QA path, and no trainers.
+Only per-stratum coverage and aggregate QA-stage/flag and scene-date cluster
+sizes are reported. A killed or partial invocation is not automatically
+resumed; derive censored counts from its existing atomic manifest.

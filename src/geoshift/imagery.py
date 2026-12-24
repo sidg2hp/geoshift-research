@@ -342,13 +342,17 @@ def read_chip(row,item,proxy):
     return arr,clear,features,qa,provenance,box,reference[0].to_string()
 
 
-def run(per_market, expanded=False):
+def run(per_market, expanded=False, diagnostic_rows=None):
     import numpy as np
     import rasterio
-    prefix="expanded-v1/" if expanded else ""
-    rows=read_private_json(prefix+"sales.json")
+    diagnostic=diagnostic_rows is not None
+    prefix="qa-diagnostic-v1/" if diagnostic else "expanded-v1/" if expanded else ""
+    rows=diagnostic_rows if diagnostic else read_private_json(prefix+"sales.json")
     cfg=read_config()
     validate_rows(rows,cfg)
+    if diagnostic and (expanded or per_market!=16 or not 1<=len(rows)<=48
+                       or any(n>16 for n in Counter(r["market"] for r in rows).values())):
+        raise ValueError("invalid QA diagnostic cohort")
     if (expanded and per_market != 32) or (not expanded and not 1<=per_market<=24):
         raise ValueError("must respect the development chip cap")
     folder=PRIVATE/prefix/"chips"
@@ -357,7 +361,16 @@ def run(per_market, expanded=False):
               "scl_rule":{"min_valid":MIN_VALID,"min_clear":MIN_CLEAR},"footprint_policy":"catalog_native_red_scl_v1",
               "attempts":{}}
     checkpoint=PRIVATE/prefix/"chip-manifest.json"
-    if checkpoint.exists():
+    if diagnostic:
+        # Reserve this single invocation before the first catalog lookup.
+        # Exclusive create disallows concurrent writers or a silent rerun.
+        marker=PRIVATE/prefix/"started"
+        with marker.open("x") as handle:
+            handle.write("geoshift.qa-imagery/v1\n")
+        if checkpoint.exists():
+            raise ValueError("diagnostic checkpoint already exists")
+        write_private_json(checkpoint,manifest)
+    if checkpoint.exists() and not diagnostic:
         prior=read_private_json(prefix+"chip-manifest.json")
         if any(prior[k]!=manifest[k] for k in ("collection","date_semantics","scl_rule","footprint_policy")):
             raise ValueError("existing chip manifest has incompatible collection or QA")
@@ -386,7 +399,7 @@ def run(per_market, expanded=False):
     picked=Counter()
     status=Counter()
     by_market=[[r for r in rows if r["market"]==m] for m in sorted(cfg["markets"])]
-    work_order=[group[i] for i in range(max(map(len,by_market),default=0))
+    work_order=rows if diagnostic else [group[i] for i in range(max(map(len,by_market),default=0))
                 for group in by_market if i<len(group)]
     resumable_failures={"catalog_asset_or_schema_failed","catalog_http_failed"}
     with ScanProxy(MAX_TOTAL_ASSET) as proxy:
@@ -410,12 +423,15 @@ def run(per_market, expanded=False):
                 attempt_start=time.monotonic()
                 bytes_before=proxy.bytes
                 outcome={"status":"no_eligible_scene"}
+                picked_scene_date=None
                 try:
                     items=candidate_items(row,cfg["markets"][m],cache)
                     if items:
                         # The first geometry/metadata eligible item is frozen;
                         # no searching for a better image after failed quality.
                         item=items[0]
+                        if diagnostic:
+                            picked_scene_date=utc_datetime(item["properties"]["datetime"]).date().isoformat()
                         arr,mask,feat,qa,prov,box,crs=read_chip(row,item,proxy)
                         chip=folder/(k+".npz")
                         np.savez_compressed(chip,reflectance=arr,clear=mask)
@@ -434,6 +450,8 @@ def run(per_market, expanded=False):
                     outcome={"status":"catalog_http_failed"}
                 except (OSError,rasterio.errors.RasterioError,KeyError,ValueError):
                     outcome={"status":"catalog_asset_or_schema_failed"}
+                if diagnostic and picked_scene_date is not None:
+                    outcome["scene_date_utc"]=picked_scene_date
                 outcome["remote_range_bytes_reserved"]=proxy.bytes-bytes_before
                 outcome["attempt_seconds"]=round(time.monotonic()-attempt_start,2)
                 manifest["attempts"][k]=outcome

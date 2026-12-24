@@ -39,7 +39,7 @@ def select(candidates, attempted, cities=CITIES):
     return [strata[k][i] for i in range(PER_STRATUM) for k in order if i<len(strata[k])]
 
 
-def prepare(save=False):
+def prepare(save=False, include_rows=False):
     cfg = read_config()
     if tuple(sorted(cfg["markets"])) != CITIES or cfg["source_year"] != 2024:
         raise ValueError("unrecognized development source scope")
@@ -80,7 +80,7 @@ def prepare(save=False):
         else:
             write_private_json(path,plan)
     print("Private unaudited roster aggregate only:",plan["planned"],"; novel sales:",len(rows),flush=True)
-    return plan
+    return (plan,rows) if include_rows else plan
 
 
 if __name__ == "__main__":
