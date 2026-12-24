@@ -69,3 +69,20 @@ upstream product does not establish availability of the downstream object:
 [Earth Search documents its Sentinel-2 COG collection](https://github.com/Element84/earth-search/blob/main/docs/collections/sentinel-2-l2a.md)
 as a derived representation. No such archival evidence was collected or
 claimed for the completed pilots or this offline protocol.
+
+## Production calibration acceptance test (not run)
+
+Use a public, non-property reference chip where the exact Earth Search COG
+and corresponding upstream SAFE product/version can be identified. Under
+[ESA Level-2A conventions](https://sentiwiki.copernicus.eu/web/s2-products#Level-2A-Products),
+zero source DN represents nodata, and legitimate surface reflectance can be
+negative. Compare the SAFE-derived physical values
+`(SAFE_DN + BOA_ADD_OFFSET) / QUANTIFICATION_VALUE` against COG-derived
+`COG_DN * scale + offset` after independently masking provider-specific nodata.
+Check near-zero and negative pixels with tolerance derived from the documented
+quantization of both representations; never apply the SAFE offset again to a
+COG where it is already represented. Require matched band identities, matching
+10 m optical grid registration and categorical nearest-neighbor 20 m SCL
+alignment with preserved nodata. Missing exact version provenance, ambiguous
+scaling, sign changes, or unexplained residuals fail closed. The offline array
+fixture is not evidence that this provider-specific acceptance test passes.
