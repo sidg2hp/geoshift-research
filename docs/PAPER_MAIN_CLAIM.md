@@ -23,7 +23,7 @@ The post-outcome diagnostics reproduce both registered fits and
 show that most of the loss appears when changing the fitted model.
 [2025 registered comparison](PIVOT_2025_ALTERNATIVE_WINDOW_RESULTS.md)
 · [Fit and image diagnostics](PIVOT_2025_ATTRIBUTION_DIAGNOSIS.md)
-· [Manuscript draft](GEOShift_PAPER_DRAFT.md)
+· [2024 learner sensitivity](ARCHITECTURE_2024_RESULTS.md)
 
 ## Claims and scope
 
