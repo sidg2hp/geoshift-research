@@ -87,8 +87,11 @@ class ScoreTest(unittest.TestCase):
         entries=[dict(type="blob",path=k,size=len(v),sha=sha1(f"blob {len(v)}\0".encode()+v).hexdigest())
                  for k,v in payloads.items()]
         def fake(url,limit):
-            if url==m.API+"/commits/HEAD":
-                return encode(dict(sha=revision))
+            self.assertNotIn("/commits/", url)
+            if url == m.API:
+                return encode(dict(default_branch="main"))
+            if url == m.API + "/git/ref/heads/main":
+                return encode(dict(ref="refs/heads/main", object=dict(type="commit", sha=revision)))
             if url==m.API+"/git/trees/"+revision+"?recursive=1":
                 return encode(dict(truncated=False,tree=entries))
             if "/counties/" in url:
@@ -113,3 +116,10 @@ class ScoreTest(unittest.TestCase):
                 self.assertEqual(m.p.read(dest/"results.json")["operational"]["decision"],"replication")
                 with self.assertRaises(ValueError):
                     m.pin(evidence)
+
+    def test_wrong_branch_fails_before_tree(self):
+        replies = [b'{"default_branch":"main"}', b'{"ref":"refs/heads/other"}']
+        with patch.object(m.BASE, "bounded", side_effect=replies) as fetch:
+            with self.assertRaisesRegex(ValueError, "branch reference"):
+                m.mirror_revision()
+            self.assertEqual(fetch.call_count, 2)

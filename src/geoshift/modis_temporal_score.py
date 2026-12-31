@@ -49,7 +49,7 @@ def release(evidence, now):
     url = urlsplit(evidence["url"])
     when = datetime.fromisoformat(evidence["published_utc"])
     require(url.scheme=="https" and url.netloc in {"www.nass.usda.gov","data.nass.usda.gov",
-            "www.usda.gov","esmis.nal.usda.gov"} and url.path!="/"
+            "www.usda.gov","esmis.nal.usda.gov"} and url.path.strip("/") != ""
             and evidence["verified_published"] is True and evidence["crop_year"]==2026
             and evidence["product"]=="county corn grain yield" and when.tzinfo is not None
             and datetime(2027,1,1,tzinfo=timezone.utc)<=when<=now, "unverified release")
@@ -74,6 +74,20 @@ def blob(rev, path, receipt):
     return content
 
 
+def mirror_revision():
+    # A commit detail response may contain county-level patches. Read only
+    # repository metadata and an exact Git ref before the inventory lock.
+    repo = json.loads(BASE.bounded(API, 128 << 10))
+    branch = repo["default_branch"]
+    require(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", branch), "unexpected default branch")
+    ref = json.loads(BASE.bounded(f"{API}/git/ref/heads/{branch}", 16 << 10))
+    require(ref["ref"] == f"refs/heads/{branch}" and ref["object"]["type"] == "commit",
+            "unexpected branch reference")
+    rev = ref["object"]["sha"]
+    require(re.fullmatch("[a-f0-9]{40}", rev), "revision")
+    return rev
+
+
 def pin(evidence_path):
     keys,_ = audit()
     require(not PIN.exists(), "already pinned")
@@ -82,8 +96,7 @@ def pin(evidence_path):
     when = release(evidence,now)
     notice = evidence_path.with_name("notice.bin")
     require(notice.stat().st_size>0 and p.digest(notice)==evidence["notice_sha256"], "notice identity")
-    rev = json.loads(BASE.bounded(API+"/commits/HEAD", 8<<20))["sha"]
-    require(re.fullmatch("[a-f0-9]{40}",rev), "revision")
+    rev = mirror_revision()
     tree = json.loads(BASE.bounded(f"{API}/git/trees/{rev}?recursive=1",24<<20))
     require(tree["truncated"] is False, "partial tree")
     paths = {BASE.county_path(k) for k in keys} | {"scripts/refresh.py","data/index.json"}
