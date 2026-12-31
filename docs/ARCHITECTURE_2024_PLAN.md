@@ -1,0 +1,7 @@
+# Development sensitivity plan, 31 December 2026 IST
+
+This is exploratory. The 2024 Ridge result and 2025 discovery results are known. Fix these choices before running additional learners. Use only the saved 2024 operational replay with day 145 and 177, its original donor map, matched training rows, 40 km embargo, outcome receipts and HRRR. Require exact reproduction of the stored Ridge predictions before interpreting alternatives. No 2025 refits, temporal predictions, reserve access, tuning, or model selection.
+
+Replace the learner in all arms. Keep history as an offset and predict deviations. Compare standardized Ridge (alpha 10), standardized RBF kernel Ridge (alpha 1, gamma inverse feature count), Extra Trees (300 trees, minimum five samples per leaf, all features), and squared-error histogram boosting (100 steps, learning rate 0.05, seven leaves, minimum ten samples per leaf, L2 1, no early stopping). Use seed 731 for stochastic models.
+
+Report equal-state MAE on observed matched counties, aligned minus donor and aligned minus recipient, paired 2,000-draw within-state intervals (seed 731) and number of states with higher aligned error. Keep all learners and both contrasts regardless of direction. Intervals condition on the assignment, states and fitted models and do not adjust for multiplicity. This analysis cannot replicate a different season or isolate a change of imagery window.

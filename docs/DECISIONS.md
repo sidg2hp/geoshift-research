@@ -1,5 +1,20 @@
 # Review and decision log
 
+## v0.2 — 25 December 2026 IST
+
+Status: review only; no decision below is locked. This revises the protocol, not authorization to acquire data, implement, install, or run.
+
+| ID | v0.2 proposal | Evidence/status |
+|---|---|---|
+| D01 | Treat same-expert regression deferral as direct prior; center the contribution on paired geographic mechanism/transfer. | Check benchmark fidelity before novelty claims. |
+| D02–D03 | Immutable source vintages, retrospective t0 defined from fixed lead, verified availability field-by-field, and separate image acquisition/release. | Fill data acceptance audit; no dataset audited yet. |
+| D04 | Preseal mutually exclusive development, calibration and final metros; one source-only final policy. | No city list, manifest, or label release approved. |
+| D05 | Paired fixed-metro macro risk; superiority vs one comparator, noninferiority vs T and worst-city guardrail. | 1%/0.5% are candidates; sign levels, precision and guardrail before final scoring. |
+| D06 | Use confirmed host RTX 3050 6,144 MiB / 620.73.04 only through permitted future GPU access. | Ordinary sandbox lacks GPU nodes; no Python CUDA test or environment installed. |
+| D07–D08 | CropNet with fixed availability and separate fitted policy if compute/power allow; otherwise narrow claim. Maintain private planning and honest submission scope. | Release, external transfer and publication unapproved. |
+
+Review in dependency order: D01–D04 and [data acceptance](DATA_ACCEPTANCE.md); then development-only precision and candidate thresholds; then complete and sign the [confirmatory lock](CONFIRMATORY_LOCK.md). Use the revision template below for deviations. The historical v0.1 review below records the earlier access status and is not a current checkpoint.
+
 ## v0.1 — 24 December 2026
 
 Status: review only. Nothing is accepted by silence. No model code, data download, GPU run, unblinding, external data request, or paper submission is authorized yet.
