@@ -41,5 +41,31 @@ def main():
         print(model, "aligned minus donor", round(result["contrasts"]["shuffle"]["penalty"], 2))
 
 
+    current = json.loads((ROOT / "architecture-2025.json").read_text())
+    check(current.keys() == variants.keys())
+    baseline = current["ridge"]["shuffle"]["penalty"]
+    for name, record in current.items():
+        states = record["states"]
+        check(states.keys() == rows.keys())
+        for arm, value in record["mae"].items():
+            check(abs(value - mean(r[arm] for r in states.values())) < 1e-9)
+            if name == "ridge":
+                check(all(abs(r[arm]-rows[s]["matched_only"][arm]) < 1e-9 for s,r in states.items()))
+        for arm in ("shuffle", "recipient_only"):
+            gaps = [r["aligned"]-r[arm] for r in states.values()]
+            check(abs(mean(gaps)-record[arm]["penalty"]) < 1e-9)
+            check(sum(g > 0 for g in gaps) == record[arm]["positive_states"])
+        gap = record["shuffle"]["penalty"]
+        check(abs(gap-baseline-record["donor_change_vs_ridge"]["penalty"]) < 1e-9)
+        low, high = record["target_bounds"]
+        check(low <= gap <= high)
+        if name == "ridge":
+            check(low > 0 and record["joint_bounds"][0] > 0)
+        else:
+            check(high < 0 and record["joint_bounds"][0] < 0 < record["joint_bounds"][1])
+            check((record["shuffle"]["interval"][1] < 0) == (name == "rbf"))
+        print("2025", name, "aligned minus donor", round(gap, 2))
+
+
 if __name__ == "__main__":
     main()

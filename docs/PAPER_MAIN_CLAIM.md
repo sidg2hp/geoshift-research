@@ -6,7 +6,7 @@ In a preregistered 2025 county corn yield study across ten held-out
 states, switching to a later early-season Terra window more than
 doubled the number of counties with usable imagery and cleared the
 matched-placebo support gate. On the resulting 58 observed matched
-counties, forecasts using aligned imagery had 3.08 bu/acre higher
+counties, linear Ridge forecasts using aligned imagery had 3.08 bu/acre higher
 equal-state MAE than forecasts using matched donor imagery
 (95% paired conditional interval 1.20–4.93) and 2.22 higher MAE
 than the recipient-only control (0.42–4.03). The original storage,
@@ -14,11 +14,20 @@ time-cutoff and QA checks established source availability. The
 matched controls established that the aligned-image model failed
 to add predictive value in this study.
 
+The [same-season nonlinear comparison](ARCHITECTURE_2025_RESULTS.md)
+reversed the point estimate for all three learners on these 58 recipients.
+RBF kernel Ridge, Extra Trees and boosting favored alignment by 0.85,
+0.61 and 0.92 bu/acre. Only the kernel Ridge interval excluded zero
+among these three. The observed signs persisted across every feasible
+target assignment with fixed fits. Allowing missing outcomes to vary
+removed this guarantee for the nonlinear models. These are post hoc
+results, and they leave the 2026 replication unchanged.
+
 The contribution is an auditable evaluation that separates
 forecast-time archive availability, pixel support, matchability
 and the predictive value of image alignment. The 2025 result
 shows why each stage matters. Better image availability enabled
-the test, yet the learned image adjustment worsened predictions.
+the test, yet the linear Ridge image adjustment worsened predictions.
 The post-outcome diagnostics reproduce both registered fits and
 show that most of the loss appears when changing the fitted model.
 [2025 registered comparison](PIVOT_2025_ALTERNATIVE_WINDOW_RESULTS.md)
