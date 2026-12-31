@@ -18,13 +18,13 @@ def rank(row):
     return hashlib.sha256(("geoshift-qa-roster-v1:"+row["sale_id"]).encode()).hexdigest()
 
 
-def select(candidates, attempted, cities=CITIES):
+def select(candidates, attempted, cities=CITIES, *, ranking=rank):
     if any(not r.get("sale_id") or not r.get("parcel_id") for r in (*attempted, *candidates)):
         raise ValueError("exact parcel and sale identities are required")
     seen_sale = {r["sale_id"] for r in attempted}
     seen_parcel = {r["parcel_id"] for r in attempted}
     strata = defaultdict(list)
-    for row in sorted(candidates,key=rank):
+    for row in sorted(candidates,key=ranking):
         day = date.fromisoformat(row["sale_day"])
         if row["market"] not in cities or row["role"] != "development" or day.year != 2024:
             raise ValueError("new roster must use pinned 2024 development communes")
@@ -39,7 +39,7 @@ def select(candidates, attempted, cities=CITIES):
     return [strata[k][i] for i in range(PER_STRATUM) for k in order if i<len(strata[k])]
 
 
-def prepare(save=False, include_rows=False):
+def frozen_candidates():
     cfg = read_config()
     if tuple(sorted(cfg["markets"])) != CITIES or cfg["source_year"] != 2024:
         raise ValueError("unrecognized development source scope")
@@ -65,6 +65,11 @@ def prepare(save=False, include_rows=False):
         rows, _ = extract_sales(path,market,city,2024,cfg["lead_days"],len(blob))
         candidates.extend(rows)
         digests[market] = digest
+    return cfg, old, candidates, digests
+
+
+def prepare(save=False, include_rows=False):
+    cfg, old, candidates, digests = frozen_candidates()
     rows = select(candidates,old)
     validate_rows(rows,cfg)
     counts = Counter((r["market"], (date.fromisoformat(r["sale_day"]).month-1)//3+1) for r in rows)

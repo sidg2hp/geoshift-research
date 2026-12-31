@@ -61,10 +61,13 @@ class ScanProxy:
     has no body; unauthorized redirects and whole-object GETs fail closed.
     """
 
-    def __init__(self,budget):
+    def __init__(self,budget,*,pin_objects=False):
         self.budget,self.bytes,self.lock=budget,0,threading.Lock()
         self.assets={}
         self.fatal_status=None
+        self.budget_exhausted=False
+        self.versions={}
+        self.expected_sizes={}
         parent=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):
@@ -84,19 +87,38 @@ class ScanProxy:
                     a,b=map(int,rg[6:].split("-"))
                     want=b-a+1
                     with parent.lock:
-                        if not 0<want<=MAX_ASSET_REQUEST or parent.bytes+want>parent.budget:
+                        if parent.bytes+want>parent.budget:
+                            parent.budget_exhausted=True
+                            return self.send_error(416,"remote byte budget")
+                        if not 0<want<=MAX_ASSET_REQUEST:
                             return self.send_error(416,"remote byte budget")
                         # Reserve the maximum requested bytes even on downstream failure.
                         parent.bytes+=want
                 try:
-                    req=Request(url,method=("HEAD" if head else "GET"),
-                                headers=({} if head else {"Range":rg}))
+                    headers = {} if head else {"Range":rg}
+                    with parent.lock:
+                        version = parent.versions.get(url)
+                    if pin_objects and version:
+                        headers["If-Match"] = version
+                    req=Request(url,method=("HEAD" if head else "GET"),headers=headers)
                     with urlopen(req,timeout=22) as response:
                         if response.geturl()!=url or response.status!=(200 if head else 206):
                             return self.send_error(502,"invalid range source")
                         length=int(response.headers["Content-Length"])
                         if not head and (length>want or length<=0 or response.headers.get("Content-Range") is None):
                             return self.send_error(502,"invalid range length")
+                        if pin_objects:
+                            size = parent.expected_sizes[url]
+                            etag = response.headers.get("ETag")
+                            end = min(b, size-1) if not head else None
+                            if (not etag or etag.startswith("W/") or
+                                    (head and length != size) or
+                                    (not head and (length != end-a+1 or
+                                     response.headers["Content-Range"] != f"bytes {a}-{end}/{size}"))):
+                                return self.send_error(502,"unverified object version or range")
+                            with parent.lock:
+                                if parent.versions.setdefault(url, etag) != etag:
+                                    return self.send_error(502,"object version changed")
                         self.send_response(response.status)
                         for f in ("Content-Length","Content-Range","Accept-Ranges","Content-Type"):
                             if response.headers.get(f):
@@ -137,15 +159,18 @@ class ScanProxy:
         self.server.server_close()
         self.thread.join()
 
-    def register(self,url):
+    def register(self,url,*,size=None):
         if urlsplit(url).hostname != COG_HOST:
             raise ImageReject("asset_origin_not_allowlisted")
         key="/"+hashlib.sha256(url.encode()).hexdigest()+".tif"
+        if size is not None:
+            if type(size) is not int or size <= 0 or self.expected_sizes.setdefault(url,size) != size:
+                raise ImageReject("conflicting_cog_object_size")
         self.assets[key]=url
         return "http://127.0.0.1:"+str(self.server.server_port)+key
 
 
-def get_month(market,month,city,cache):
+def get_month(market,month,city,cache,*,save_page=None):
     key=market,month.year,month.month
     if key not in cache:
         stop=calendar.monthrange(month.year,month.month)[1]
@@ -155,20 +180,22 @@ def get_month(market,month,city,cache):
         url=STAC+"?"+q
         original=parse_qs(q)
         values=[]
-        for _ in range(4):
+        for page in range(4):
             req=Request(url,headers={"User-Agent":"GeoShift-development-pilot/0.2"})
             with urlopen(req,timeout=25) as h:
                 u=urlsplit(h.geturl())
                 if u.scheme!="https" or u.hostname!="earth-search.aws.element84.com" or u.path!="/v1/search":
                     raise ImageReject("catalog_redirect")
                 remaining=MAX_CATALOG_BYTES-cache.get("_reserved",0)
-                if remaining<=0:
+                if remaining<=1:
                     raise ImageReject("catalog_overall_byte_budget")
-                page_limit=min(4_000_000,remaining)
+                page_limit=min(4_000_000,remaining-1)
                 data=h.read(page_limit+1)
             cache["_reserved"]=cache.get("_reserved",0)+len(data)
             if len(data)>page_limit:
                 raise ImageReject("catalog_response_over_budget")
+            if save_page is not None:
+                save_page(key,page,url,data)
             j=json.loads(data)
             values.extend(j["features"])
             matched=j.get("context",{}).get("matched")

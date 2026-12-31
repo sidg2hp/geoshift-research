@@ -1,4 +1,4 @@
-"""Offline-only prospective scene policy and strict common-grid synthetic fixture."""
+"""Scene selection and calibrated common-grid compositing."""
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -8,6 +8,10 @@ from .pilot import eligible_scene, utc_datetime
 MAX_SCENES = 3
 MIN_OBSERVATIONS = 2
 WINDOW_DAYS = 90
+
+
+class InsufficientCompositeSupport(ValueError):
+    """Fixed spatial or clear support thresholds were not met."""
 
 
 @dataclass(frozen=True)
@@ -37,7 +41,7 @@ def select_scenes(scenes, t0):
 
 
 def common_grid_median(stack, valid, clear, grid_ids):
-    """Median on identical-grid calibrated synthetic bands; no real raster adapter."""
+    """Median on identical-grid calibrated optical bands."""
     import numpy as np
 
     if (stack.ndim != 4 or stack.shape[1:] != (4,64,64)
@@ -52,7 +56,7 @@ def common_grid_median(stack, valid, clear, grid_ids):
     spatial_support = valid.sum(axis=0)>=MIN_OBSERVATIONS
     clear_support = clear.sum(axis=0)>=MIN_OBSERVATIONS
     if spatial_support.mean()<MIN_VALID or clear_support.mean()<MIN_CLEAR:
-        raise ValueError("composite insufficient fixed spatial/clear support")
+        raise InsufficientCompositeSupport("composite insufficient fixed spatial/clear support")
     composite = np.full((4,64,64),np.nan)
     # Every included observation contributes the same four-band vector; no
     # per-band scene or fallback values at unsupported pixels.
