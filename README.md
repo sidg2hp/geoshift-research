@@ -2,9 +2,9 @@
 
 **Does a forecast benefit from satellite imagery of the specific county being predicted?** GeoShift tests this question under geographic shift, with archived inputs and a matched image from another county as a control.
 
-[2025 results](docs/PIVOT_2025_ALTERNATIVE_WINDOW_RESULTS.md) · [2024 model comparison](docs/ARCHITECTURE_2024_RESULTS.md) · [2026 replication](docs/PIVOT_TEMPORAL_2026_RESULTS.md) · [Verify the numbers](#verify-the-numbers)
+[2025 results](docs/PIVOT_2025_ALTERNATIVE_WINDOW_RESULTS.md) · [2025 nonlinear check](docs/ARCHITECTURE_2025_RESULTS.md) · [2024 model comparison](docs/ARCHITECTURE_2024_RESULTS.md) · [2026 replication](docs/PIVOT_TEMPORAL_2026_RESULTS.md) · [Verify the numbers](#verify-the-numbers)
 
-**Research status · 31 December 2026.** The 2025 Ridge model made larger errors with local imagery than with matched donor imagery. The 2024 development replay shows that this ordering changes with the learner. The 2026 replication has locked forecasts for 120 counties and no accuracy result yet. The original four-state outcome reserve remains sealed.
+**Research status · 31 December 2026.** The registered 2025 linear Ridge model favored donor imagery. On the same 58 observed matches, all three nonlinear models favored local imagery in an exploratory analysis. Only the RBF kernel Ridge interval excluded zero among those three. The 2026 replication has locked forecasts for 120 counties and no accuracy result yet. The original four-state outcome reserve remains sealed.
 
 ## What the experiment measures
 
@@ -23,7 +23,7 @@ We forecast county corn grain yield in bushels per harvested acre at a July 25, 
 
 The recipient, donor and aligned arms use the same matched training recipients. We change the image assignment in **both training and evaluation** and keep each recipient's weather, history and QA fixed. A separate diagnostic changes only the image at prediction time. The anchor and routing policies answer a broader deployment question because their training samples differ.
 
-## Main result · 2025
+## Registered linear Ridge result · 2025
 
 The first study paired Terra days 145 and 177. Only 33 counties passed pixel QA and 22 could be matched. The study stopped before scoring. A [separately registered follow-up](docs/PIVOT_2025_ALTERNATIVE_WINDOW_PREREGISTRATION.md) replaced day 145 with day 161 while keeping the roster, second date and thresholds fixed. This allowed an accuracy test. The failed window supplies no accuracy comparison.
 
@@ -57,7 +57,22 @@ On the 58 observed matches, aligned imagery increased operational error by **3.0
 - **Missing outcomes cannot reverse the ranking on the matched roster.** For any yield, the absolute difference between two absolute errors is bounded by the distance between forecasts. Using each state's full matched denominator, add and subtract its missing forecast gaps from the observed loss sum before averaging states. Across all completions of the 14 missing yields, the aligned penalty lies in 1.61–3.61 against the donor and 0.18–3.24 against recipient only, rounded. These are post hoc deterministic bounds. They exclude the 48 unmatched counties.
 - **Uncertainty depends on the unit of analysis.** The registered intervals use 2,000 paired within-state county draws, seed 731. They condition on fixed states, models and assignments. Donor cycles and spatial correlation can make those intervals too narrow. Resampling whole states gives exploratory ranges of 1.21–4.98 against the donor and −1.86–7.27 against recipient only. Ten selected states cannot support national inference.
 
-## Does it hold for other learners?
+## Does the 2025 donor advantage hold across learners?
+
+**No.** Keeping the 2025 data, training order, operational weather, matching and QA fixed, we applied the same nonlinear settings used in the 2024 development replay. The point estimates all changed sign relative to linear Ridge. This is a post hoc comparison on previously scored outcomes.
+
+| Learner | Aligned MAE | Donor MAE | Aligned − donor [conditional 95%] | States favoring donor |
+|---|---:|---:|---:|---:|
+| Linear Ridge | 26.06 | 22.98 | +3.08 [1.20, 4.93] | 9/10 |
+| RBF kernel Ridge | 21.50 | 22.35 | −0.85 [−1.47, −0.22] | 2/10 |
+| Extra Trees | 26.89 | 27.50 | −0.61 [−1.51, 0.28] | 2/10 |
+| Histogram boosting | 26.43 | 27.35 | −0.92 [−2.01, 0.22] | 3/10 |
+
+Each observed ranking held across every feasible target reassignment with the source fits fixed. When all 14 missing outcomes could also vary, every nonlinear range included zero. Those bounds concern the full matched roster. The intervals above concern paired county resampling on observed matches. We did not change the locked 2026 models.
+
+[2025 sensitivity plan](docs/ARCHITECTURE_2025_PLAN.md) · [Paired changes, assignment bounds and limitations](docs/ARCHITECTURE_2025_RESULTS.md) · [Aggregate results](evidence/architecture-2025.json)
+
+### Earlier 2024 replay
 
 We replayed the already-opened 2024 development cohort using the earlier day-145/day-177 window and operational weather. The original Ridge forecasts reproduced exactly. Each comparison below uses 168 released matched training examples and 58 observed matched recipients across nine states. Positive differences mean higher error with aligned imagery.
 
@@ -103,7 +118,7 @@ With Python 3.11–3.13, run the aggregate checks from the repository root. No p
 python3 evidence/verify.py
 ~~~
 
-[Operational aggregates](evidence/operational-2025.json) contain state errors, coverage counts and sums of missing forecast gaps. The six count fields are roster, original matches, revised QA passes, revised matches, observed outcomes and observed matches. The three missing fields are missing count, summed absolute aligned–donor forecast gap and summed absolute aligned–recipient forecast gap. The script recomputes macro errors and bounds and checks [2024 contrast arithmetic](evidence/architecture-2024.json). It cannot refit models or reconstruct paired intervals from aggregates.
+[Operational aggregates](evidence/operational-2025.json) contain state errors, coverage counts and sums of missing forecast gaps. The six count fields are roster, original matches, revised QA passes, revised matches, observed outcomes and observed matches. The three missing fields are missing count, summed absolute aligned–donor forecast gap and summed absolute aligned–recipient forecast gap. The script recomputes macro errors and bounds and checks [2024 contrast arithmetic](evidence/architecture-2024.json) and [2025 learner contrasts](evidence/architecture-2025.json). It cannot refit models or reconstruct paired intervals from aggregates.
 
 ### Run the tests
 
@@ -126,4 +141,4 @@ Crop experiments then tested whether a router could choose between weather and i
 
 - [Source](src/geoshift/) contains research pipelines. [Tests](tests/) cover fixtures, QA and scoring behavior. [Protocols and reports](docs/) record study-specific decisions. Registrations are local research records. Git publication dates do not independently authenticate when decisions were frozen.
 - Raw imagery, parcel details, county-level labels and forecasts, private receipts, fitted weights and credentials stay outside Git. The original Indiana, Kansas, Kentucky and Michigan reserve remains excluded.
-- The 2025 result concerns one model, sensor, assignment and season. The geographic stops provide no accuracy evidence. A completed temporal comparison remains outstanding.
+- The registered 2025 result concerns linear Ridge in one season. The exploratory learner comparison reuses those same outcomes. The geographic stops provide no accuracy evidence. A completed temporal comparison remains outstanding.
